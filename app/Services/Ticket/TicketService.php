@@ -1,0 +1,263 @@
+<?php
+
+namespace App\Services\Ticket;
+
+use App\Enums\TicketPriority;
+use App\Enums\TicketStatus;
+use App\Models\DiscordServer;
+use App\Models\Partner;
+use App\Models\Ticket;
+use App\Models\TicketAssignment;
+use App\Models\TicketCategory;
+use App\Models\TicketMessage;
+use App\Models\User;
+use App\Services\Audit\AuditLogger;
+use App\Services\Discord\DiscordBotClient;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+use Throwable;
+
+class TicketService
+{
+    public function __construct(
+        public AuditLogger $auditLogger,
+        public DiscordBotClient $botClient,
+    ) {}
+
+    /**
+     * Create a support or compliance ticket and record its opening message.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function createTicket(array $data, ?User $actor = null): Ticket
+    {
+        return DB::transaction(function () use ($data, $actor): Ticket {
+            $category = TicketCategory::query()->findOrFail($data['category_id']);
+            $serverId = $data['server_id'] ?? DiscordServer::query()->where('is_active', true)->value('id');
+            $partnerId = $data['partner_id'] ?? null;
+
+            if ($partnerId === null && filled($data['discord_user_id'] ?? null) && $serverId !== null) {
+                $partnerId = Partner::query()
+                    ->where('server_id', $serverId)
+                    ->where('discord_user_id', (string) $data['discord_user_id'])
+                    ->value('id');
+            }
+
+            $priority = $data['priority'] ?? $category->default_priority;
+            if ($priority instanceof TicketPriority) {
+                $priority = $priority->value;
+            }
+
+            $now = now()->utc();
+            $ticket = Ticket::query()->create([
+                'ticket_number' => $this->generateTicketNumber(),
+                'server_id' => $serverId,
+                'partner_id' => $partnerId,
+                'discord_user_id' => $data['discord_user_id'] ?? null,
+                'discord_channel_id' => $data['discord_channel_id'] ?? null,
+                'discord_thread_id' => $data['discord_thread_id'] ?? null,
+                'category_id' => $category->getKey(),
+                'subject' => (string) $data['subject'],
+                'description' => (string) $data['description'],
+                'priority' => $priority,
+                'status' => TicketStatus::New,
+                'source' => (string) ($data['source'] ?? 'discord'),
+                'sla_due_at' => $now->copy()->addMinutes(max(15, $category->sla_first_response_minutes)),
+            ]);
+
+            TicketMessage::query()->create([
+                'ticket_id' => $ticket->getKey(),
+                'sender_type' => $actor !== null ? 'staff' : 'partner',
+                'sender_id' => $actor !== null ? (string) $actor->getKey() : ($data['discord_user_id'] ?? null),
+                'sender_name' => $actor?->name ?? ($data['sender_name'] ?? 'Partner'),
+                'message' => (string) $data['description'],
+                'is_internal' => false,
+            ]);
+
+            $this->auditLogger->record(
+                action: 'ticket.created',
+                resourceType: Ticket::class,
+                resourceId: (string) $ticket->getKey(),
+                after: [
+                    'ticket_number' => $ticket->ticket_number,
+                    'category' => $category->code,
+                    'priority' => $priority,
+                    'source' => $ticket->source,
+                ],
+                actor: $actor,
+                actorType: $actor !== null ? 'user' : 'bot',
+                actorId: $actor === null ? ($data['discord_user_id'] ?? 'discord-bot') : null,
+                actorName: $actor === null ? ($data['sender_name'] ?? 'Discord Partner') : null,
+            );
+
+            return $ticket;
+        });
+    }
+
+    public function assignTicket(Ticket $ticket, ?User $assignee, User $actor, ?string $notes = null): void
+    {
+        $previousAssigneeId = $ticket->assigned_to;
+        $newStatus = $ticket->status === TicketStatus::New && $assignee !== null
+            ? TicketStatus::Assigned
+            : $ticket->status;
+
+        $ticket->forceFill([
+            'assigned_to' => $assignee?->getKey(),
+            'status' => $newStatus,
+        ])->save();
+
+        TicketAssignment::query()->create([
+            'ticket_id' => $ticket->getKey(),
+            'assigned_from' => $previousAssigneeId,
+            'assigned_to' => $assignee?->getKey(),
+            'assigned_by' => $actor->getKey(),
+            'notes' => $notes,
+            'created_at' => now()->utc(),
+        ]);
+
+        $this->auditLogger->record(
+            action: 'ticket.assigned',
+            resourceType: Ticket::class,
+            resourceId: (string) $ticket->getKey(),
+            before: ['assigned_to' => $previousAssigneeId],
+            after: ['assigned_to' => $assignee?->getKey(), 'notes' => $notes],
+            actor: $actor,
+        );
+    }
+
+    public function addReply(
+        Ticket $ticket,
+        string $message,
+        string $senderType,
+        ?User $staffUser = null,
+        ?string $senderName = null,
+        bool $isInternal = false,
+        ?string $discordMessageId = null,
+        bool $relayToDiscord = true,
+    ): TicketMessage {
+        $entry = TicketMessage::query()->create([
+            'ticket_id' => $ticket->getKey(),
+            'sender_type' => $senderType,
+            'sender_id' => $staffUser !== null ? (string) $staffUser->getKey() : $ticket->discord_user_id,
+            'sender_name' => $staffUser?->name ?? $senderName ?? ($senderType === 'staff' ? 'Support Staff' : 'Partner'),
+            'message' => $message,
+            'is_internal' => $isInternal,
+            'discord_message_id' => $discordMessageId,
+        ]);
+
+        if ($senderType === 'staff' && ! $isInternal) {
+            $updates = [];
+            if ($ticket->first_response_at === null) {
+                $updates['first_response_at'] = now()->utc();
+            }
+            if (in_array($ticket->status, [TicketStatus::New, TicketStatus::Assigned, TicketStatus::InProgress], true)) {
+                $updates['status'] = TicketStatus::WaitingPartner;
+            }
+            if ($updates !== []) {
+                $ticket->forceFill($updates)->save();
+            }
+
+            $targetChannelId = $ticket->discord_thread_id ?: null;
+            if ($relayToDiscord && $targetChannelId !== null) {
+                try {
+                    $ticket->loadMissing('server');
+                    if ($ticket->server !== null) {
+                        $this->botClient->sendChannelMessage(
+                            guildId: $ticket->server->guild_id,
+                            channelId: $targetChannelId,
+                            content: "**[{$ticket->ticket_number}] 专员回复（{$entry->sender_name}）**：\n{$message}",
+                        );
+                    }
+                } catch (Throwable $exception) {
+                    Log::warning('Failed to relay staff ticket reply to Discord thread', [
+                        'ticket_id' => $ticket->getKey(),
+                        'ticket_number' => $ticket->ticket_number,
+                        'discord_thread_id' => $targetChannelId,
+                        'error' => $exception->getMessage(),
+                    ]);
+
+                    $this->auditLogger->record(
+                        action: 'ticket.discord_relay_failed',
+                        resourceType: Ticket::class,
+                        resourceId: (string) $ticket->getKey(),
+                        after: [
+                            'ticket_number' => $ticket->ticket_number,
+                            'discord_thread_id' => $targetChannelId,
+                            'message_id' => $entry->getKey(),
+                            'error' => $exception->getMessage(),
+                        ],
+                        result: 'failure',
+                        actor: $staffUser,
+                        actorType: $staffUser !== null ? 'user' : 'system',
+                    );
+                }
+            }
+        } elseif ($senderType === 'partner' && $ticket->status === TicketStatus::WaitingPartner) {
+            $ticket->forceFill(['status' => TicketStatus::InProgress])->save();
+        }
+
+        $this->auditLogger->record(
+            action: $isInternal ? 'ticket.internal_note_added' : 'ticket.replied',
+            resourceType: Ticket::class,
+            resourceId: (string) $ticket->getKey(),
+            after: [
+                'sender_type' => $senderType,
+                'is_internal' => $isInternal,
+                'message_id' => $entry->getKey(),
+            ],
+            actor: $staffUser,
+            actorType: $staffUser !== null ? 'user' : 'bot',
+            actorId: $staffUser === null ? ($ticket->discord_user_id ?? 'partner') : null,
+            actorName: $staffUser === null ? ($senderName ?? 'Discord Partner') : null,
+        );
+
+        return $entry;
+    }
+
+    public function updateStatus(Ticket $ticket, TicketStatus $status, User $actor): void
+    {
+        $before = ['status' => $ticket->status->value];
+        $now = now()->utc();
+
+        $updates = ['status' => $status];
+        if ($status === TicketStatus::Resolved && $ticket->resolved_at === null) {
+            $updates['resolved_at'] = $now;
+        }
+        if ($status === TicketStatus::Closed && $ticket->closed_at === null) {
+            $updates['closed_at'] = $now;
+            $updates['resolved_at'] ??= $now;
+        }
+        if (in_array($status, [TicketStatus::InProgress, TicketStatus::Assigned, TicketStatus::New], true)) {
+            $updates['closed_at'] = null;
+        }
+
+        $ticket->forceFill($updates)->save();
+
+        $this->auditLogger->record(
+            action: 'ticket.status_changed',
+            resourceType: Ticket::class,
+            resourceId: (string) $ticket->getKey(),
+            before: $before,
+            after: ['status' => $status->value],
+            actor: $actor,
+        );
+    }
+
+    private function generateTicketNumber(): string
+    {
+        $prefix = 'PCMS-'.now()->utc()->format('Ym').'-';
+        $nextSeq = Ticket::query()->where('ticket_number', 'like', "{$prefix}%")->count() + 1;
+        $attempts = 0;
+
+        do {
+            $suffix = $nextSeq > 9999 || $attempts > 10 ? '-'.Str::upper(Str::random(4)) : '';
+            $candidate = $prefix.str_pad((string) $nextSeq, 4, '0', STR_PAD_LEFT).$suffix;
+            $exists = Ticket::query()->where('ticket_number', $candidate)->exists();
+            $nextSeq++;
+            $attempts++;
+        } while ($exists);
+
+        return $candidate;
+    }
+}

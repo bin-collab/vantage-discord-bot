@@ -1,0 +1,377 @@
+<?php
+
+namespace Tests\Feature\Ai;
+
+use App\Enums\AiDecisionType;
+use App\Enums\StaffRole;
+use App\Enums\TicketStatus;
+use App\Models\DiscordServer;
+use App\Models\KnowledgeBase;
+use App\Models\KnowledgeDocument;
+use App\Models\Role;
+use App\Models\Ticket;
+use App\Models\TicketCategory;
+use App\Models\User;
+use App\Services\AI\AiFaqService;
+use App\Services\AI\DocumentChunkerService;
+use App\Services\Ticket\TicketService;
+use Database\Seeders\KnowledgeAndTicketSeeder;
+use Database\Seeders\RbacSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
+use Tests\TestCase;
+
+class AiFaqAndTicketTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private string $secret = 'test-ai-ticket-secret';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seed([RbacSeeder::class, KnowledgeAndTicketSeeder::class]);
+        config()->set('discord.internal_api.secret', $this->secret);
+        config()->set('discord.bot.control_url', 'http://127.0.0.1:3100');
+        config()->set('ai.base_url', 'https://api.openlux.ai');
+        config()->set('ai.api_key', 'test-api-key');
+        config()->set('ai.model', 'gpt-5.4-mini');
+    }
+
+    public function test_ai_faq_retrieves_approved_knowledge_and_ignores_unapproved_docs(): void
+    {
+        $kb = KnowledgeBase::query()->firstOrFail();
+        $draft = KnowledgeDocument::query()->create([
+            'knowledge_base_id' => $kb->getKey(),
+            'title' => '未批准内部草稿',
+            'file_type' => 'manual',
+            'raw_content' => '秘密代号 X9988 只在未批准草稿中出现。',
+            'is_approved' => false,
+        ]);
+        app(DocumentChunkerService::class)->indexDocument($draft);
+
+        Http::fake([
+            'https://api.openlux.ai/v1/chat/completions' => Http::response([
+                'model' => 'gpt-5.4-mini',
+                'choices' => [
+                    ['message' => ['content' => 'Vantage 合作伙伴返佣通常按日结或周结周期结算至代理后台。']],
+                ],
+            ], 200),
+        ]);
+
+        $this->postSigned('/api/internal/ai/ask', [
+            'discord_user_id' => '7001',
+            'username' => 'partner_test',
+            'question' => '合作伙伴返佣结算周期是怎样的？',
+        ])->assertOk()
+            ->assertJson([
+                'decision_type' => AiDecisionType::Answered->value,
+            ]);
+
+        $this->postSigned('/api/internal/ai/ask', [
+            'discord_user_id' => '7001',
+            'username' => 'partner_test',
+            'question' => '秘密代号 X9988 是什么？',
+        ])->assertOk()
+            ->assertJson([
+                'decision_type' => AiDecisionType::EscalatedLowConfidence->value,
+                'should_offer_ticket' => true,
+            ]);
+    }
+
+    public function test_ai_strictly_refuses_trading_and_investment_advice(): void
+    {
+        Http::fake();
+
+        $this->postSigned('/api/internal/ai/ask', [
+            'discord_user_id' => '7002',
+            'username' => 'trader_partner',
+            'question' => '请问今天黄金适合买涨还是做空？给个止损点位和交易建议',
+        ])->assertOk()
+            ->assertJson([
+                'decision_type' => AiDecisionType::RefusedInvestmentAdvice->value,
+                'answer' => AiFaqService::INVESTMENT_REFUSAL_MESSAGE,
+            ]);
+
+        Http::assertNothingSent();
+        $this->assertDatabaseHas('audit_logs', ['action' => 'ai.refused_investment_advice']);
+    }
+
+    public function test_ai_post_output_guardrail_blocks_accidental_advice_from_llm(): void
+    {
+        Http::fake([
+            'https://api.openlux.ai/v1/chat/completions' => Http::response([
+                'model' => 'gpt-5.4-mini',
+                'choices' => [
+                    ['message' => ['content' => '建议您重仓买涨黄金，保本稳赚不赔。']],
+                ],
+            ], 200),
+        ]);
+
+        $this->postSigned('/api/internal/ai/ask', [
+            'discord_user_id' => '7003',
+            'username' => 'partner_three',
+            'question' => '合作伙伴等级晋升和营销素材规范有哪些？',
+        ])->assertOk()
+            ->assertJson([
+                'decision_type' => AiDecisionType::RefusedInvestmentAdvice->value,
+                'answer' => AiFaqService::INVESTMENT_REFUSAL_MESSAGE,
+            ]);
+    }
+
+    public function test_account_and_withdrawal_questions_auto_escalate_to_ticket(): void
+    {
+        $this->postSigned('/api/internal/ai/ask', [
+            'discord_user_id' => '7004',
+            'username' => 'partner_four',
+            'question' => '我的出金已经两天还没到账，帮忙查一下',
+        ])->assertOk()
+            ->assertJson([
+                'decision_type' => AiDecisionType::EscalatedAccountIssue->value,
+            ]);
+
+        $this->assertDatabaseHas('tickets', [
+            'discord_user_id' => '7004',
+            'source' => 'ai_escalation',
+        ]);
+    }
+
+    public function test_ticket_lifecycle_internal_notes_and_discord_thread_relay(): void
+    {
+        $server = DiscordServer::query()->create([
+            'guild_id' => '1575351957583831103',
+            'name' => 'Vantage Partners',
+        ]);
+
+        $this->postSigned('/api/internal/tickets', [
+            'guild_id' => $server->guild_id,
+            'channel_id' => '1001',
+            'thread_id' => '555999',
+            'discord_user_id' => '7005',
+            'username' => 'partner_five',
+            'category_code' => 'account',
+            'subject' => 'IB 后台登录问题',
+            'description' => '无法登录合作伙伴后台，提示二次验证错误',
+        ])->assertCreated()
+            ->assertJson([
+                'acknowledged' => true,
+                'status' => TicketStatus::New->value,
+            ]);
+
+        $ticket = Ticket::query()->where('discord_thread_id', '555999')->firstOrFail();
+        $support = $this->createUserWithRole(StaffRole::Support);
+        $ticketService = app(TicketService::class);
+
+        $ticketService->assignTicket($ticket, $support, $support, '接手处理');
+        $this->assertSame(TicketStatus::Assigned, $ticket->fresh()->status);
+
+        Http::fake([
+            'http://127.0.0.1:3100/actions/send-message' => Http::response(['discord_message_id' => '998877'], 200),
+        ]);
+
+        $ticketService->addReply($ticket->fresh(), '内部排查：账号未锁定', 'staff', $support, isInternal: true);
+        Http::assertNothingSent();
+
+        $ticketService->addReply($ticket->fresh(), '您好，已为您重置后台验证状态，请重试登录。', 'staff', $support, isInternal: false);
+        Http::assertSent(fn ($request) => $request->url() === 'http://127.0.0.1:3100/actions/send-message'
+            && $request['channel_id'] === '555999');
+
+        $fresh = $ticket->fresh();
+        $this->assertNotNull($fresh->first_response_at);
+        $this->assertSame(TicketStatus::WaitingPartner, $fresh->status);
+
+        $this->postSigned('/api/internal/tickets/reply', [
+            'discord_thread_id' => '555999',
+            'discord_user_id' => '7005',
+            'username' => 'partner_five',
+            'message' => '已经可以正常登录了，谢谢！',
+        ])->assertOk()->assertJson(['acknowledged' => true]);
+
+        $this->assertSame(TicketStatus::InProgress, $ticket->fresh()->status);
+
+        $ticketService->updateStatus($ticket->fresh(), TicketStatus::Resolved, $support);
+        $this->assertNotNull($ticket->fresh()->resolved_at);
+    }
+
+    public function test_compliance_tickets_are_isolated_from_regular_support_staff(): void
+    {
+        $complianceCategory = TicketCategory::query()->where('code', 'compliance')->firstOrFail();
+        $complianceTicket = app(TicketService::class)->createTicket([
+            'discord_user_id' => '7006',
+            'category_id' => $complianceCategory->getKey(),
+            'subject' => '疑似违规推广投诉',
+            'description' => '匿名举报竞争券商拉人行为',
+        ]);
+
+        $support = $this->createUserWithRole(StaffRole::Support);
+        $compliance = $this->createUserWithRole(StaffRole::Compliance);
+
+        $this->assertFalse($support->can('view', $complianceTicket));
+        $this->assertTrue($compliance->can('view', $complianceTicket));
+
+        $this->actingAs($support)
+            ->get("/admin/tickets/{$complianceTicket->getKey()}")
+            ->assertNotFound();
+
+        $this->actingAs($support)
+            ->get('/admin/tickets')
+            ->assertOk()
+            ->assertDontSee($complianceTicket->ticket_number);
+
+        $this->actingAs($compliance)
+            ->get("/admin/tickets/{$complianceTicket->getKey()}")
+            ->assertOk();
+    }
+
+    public function test_authorized_staff_can_reply_directly_in_discord_thread(): void
+    {
+        $server = DiscordServer::query()->create([
+            'guild_id' => '1575351957583831103',
+            'name' => 'Vantage Partners',
+        ]);
+
+        $category = TicketCategory::query()->where('code', 'account')->firstOrFail();
+        $ticket = app(TicketService::class)->createTicket([
+            'server_id' => $server->getKey(),
+            'discord_user_id' => '7009',
+            'discord_thread_id' => '666111',
+            'category_id' => $category->getKey(),
+            'subject' => '返佣后台查询',
+            'description' => '需要专员协助核对',
+        ]);
+
+        $support = $this->createUserWithRole(StaffRole::Support);
+        $support->forceFill(['discord_user_id' => '888001'])->save();
+
+        Http::fake();
+
+        $this->postSigned('/api/internal/tickets/reply', [
+            'discord_thread_id' => '666111',
+            'discord_user_id' => '888001',
+            'username' => 'support_agent',
+            'discord_message_id' => 'msg-100',
+            'message' => '您好，我已经为您核对完毕。',
+        ])->assertOk()->assertJson([
+            'acknowledged' => true,
+            'sender_type' => 'staff',
+            'ticket_number' => $ticket->ticket_number,
+        ]);
+
+        Http::assertNothingSent();
+
+        $fresh = $ticket->fresh();
+        $this->assertNotNull($fresh->first_response_at);
+        $this->assertSame(TicketStatus::WaitingPartner, $fresh->status);
+        $this->assertDatabaseHas('ticket_messages', [
+            'ticket_id' => $ticket->getKey(),
+            'sender_type' => 'staff',
+            'sender_id' => (string) $support->getKey(),
+            'discord_message_id' => 'msg-100',
+        ]);
+
+        $this->postSigned('/api/internal/tickets/reply', [
+            'discord_thread_id' => '666111',
+            'discord_user_id' => '999999',
+            'username' => 'random_user',
+            'message' => '路人插话',
+        ])->assertForbidden();
+
+        $complianceCategory = TicketCategory::query()->where('code', 'compliance')->firstOrFail();
+        $complianceTicket = app(TicketService::class)->createTicket([
+            'server_id' => $server->getKey(),
+            'discord_user_id' => '7010',
+            'discord_thread_id' => '666222',
+            'category_id' => $complianceCategory->getKey(),
+            'subject' => '合规调查',
+            'description' => '敏感合规问题',
+        ]);
+
+        $this->postSigned('/api/internal/tickets/reply', [
+            'discord_thread_id' => '666222',
+            'discord_user_id' => '888001',
+            'username' => 'support_agent',
+            'message' => '普通客服尝试回复合规单',
+        ])->assertForbidden();
+    }
+
+    public function test_ticket_creation_scopes_to_requested_guild_and_logs_relay_failures(): void
+    {
+        $firstServer = DiscordServer::query()->create([
+            'guild_id' => '111000111000',
+            'name' => 'First Guild',
+            'is_active' => true,
+        ]);
+        $secondServer = DiscordServer::query()->create([
+            'guild_id' => '222000222000',
+            'name' => 'Second Guild',
+            'is_active' => true,
+        ]);
+
+        $this->postSigned('/api/internal/tickets', [
+            'guild_id' => $secondServer->guild_id,
+            'channel_id' => '2001',
+            'thread_id' => '999888',
+            'discord_user_id' => '7020',
+            'username' => 'guild_two_partner',
+            'category_code' => 'account',
+            'subject' => '多服务器归属测试',
+            'description' => '应关联到第二个服务器',
+        ])->assertCreated();
+
+        $ticket = Ticket::query()->where('discord_thread_id', '999888')->firstOrFail();
+        $this->assertSame($secondServer->getKey(), $ticket->server_id);
+        $this->assertNotSame($firstServer->getKey(), $ticket->server_id);
+
+        Http::fake([
+            'http://127.0.0.1:3100/actions/send-message' => Http::response(['message' => 'Bot offline'], 500),
+        ]);
+
+        $support = $this->createUserWithRole(StaffRole::Support);
+        $entry = app(TicketService::class)->addReply(
+            ticket: $ticket,
+            message: '后台尝试同步回复到线程',
+            senderType: 'staff',
+            staffUser: $support,
+            isInternal: false,
+        );
+
+        $this->assertDatabaseHas('ticket_messages', [
+            'id' => $entry->getKey(),
+            'message' => '后台尝试同步回复到线程',
+        ]);
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'ticket.discord_relay_failed',
+            'resource_id' => (string) $ticket->getKey(),
+            'result' => 'failure',
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    private function postSigned(string $uri, array $payload): TestResponse
+    {
+        $rawBody = json_encode($payload, JSON_THROW_ON_ERROR);
+        $timestamp = (string) time();
+        $nonce = (string) Str::uuid();
+        $signature = hash_hmac('sha256', "{$timestamp}.{$nonce}.{$rawBody}", $this->secret);
+
+        return $this->postJson($uri, $payload, [
+            'X-Bot-Timestamp' => $timestamp,
+            'X-Bot-Nonce' => $nonce,
+            'X-Bot-Signature' => $signature,
+        ]);
+    }
+
+    private function createUserWithRole(StaffRole $staffRole): User
+    {
+        $user = User::factory()->create(['is_active' => true]);
+        $user->saveAppAuthenticationSecret('JBSWY3DPEHPK3PXP');
+        $role = Role::query()->where('slug', $staffRole->value)->firstOrFail();
+        $user->roles()->attach($role->getKey());
+
+        return $user->fresh('roles');
+    }
+}

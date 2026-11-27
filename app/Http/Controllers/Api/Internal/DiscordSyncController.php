@@ -1,0 +1,72 @@
+<?php
+
+namespace App\Http\Controllers\Api\Internal;
+
+use App\Http\Controllers\Controller;
+use App\Services\Discord\DiscordSyncService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+
+class DiscordSyncController extends Controller
+{
+    public function __construct(public DiscordSyncService $syncService) {}
+
+    public function structureSync(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'full_sync' => ['sometimes', 'boolean'],
+            'guild' => ['required', 'array'],
+            'guild.guild_id' => ['required', 'string', 'max:32'],
+            'guild.name' => ['required', 'string', 'max:255'],
+            'guild.icon_hash' => ['nullable', 'string', 'max:255'],
+            'guild.member_count' => ['nullable', 'integer', 'min:0'],
+            'channels' => ['nullable', 'array'],
+            'channels.*.channel_id' => ['required', 'string', 'max:32'],
+            'channels.*.parent_id' => ['nullable', 'string', 'max:32'],
+            'channels.*.name' => ['required', 'string', 'max:255'],
+            'channels.*.channel_type' => ['nullable', 'string', 'max:32'],
+            'channels.*.topic' => ['nullable', 'string'],
+            'channels.*.position' => ['nullable', 'integer'],
+            'roles' => ['nullable', 'array'],
+            'roles.*.role_id' => ['required', 'string', 'max:32'],
+            'roles.*.name' => ['required', 'string', 'max:255'],
+            'roles.*.color' => ['nullable', 'integer', 'min:0'],
+            'roles.*.position' => ['nullable', 'integer'],
+            'roles.*.is_managed' => ['nullable', 'boolean'],
+        ]);
+
+        $server = $this->syncService->ingestStructure($validated);
+
+        return response()->json([
+            'acknowledged' => true,
+            'server_id' => $server->getKey(),
+            'channels_count' => $server->channels()->where('is_active', true)->count(),
+            'roles_count' => $server->roles()->where('is_active', true)->count(),
+        ]);
+    }
+
+    public function memberSync(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'guild_id' => ['required', 'string', 'max:32'],
+            'guild_name' => ['nullable', 'string', 'max:255'],
+            'event_type' => ['nullable', 'string', 'in:full_sync,member_add,member_update,member_remove'],
+            'members' => ['required', 'array'],
+            'members.*.discord_user_id' => ['required', 'string', 'max:32'],
+            'members.*.username' => ['required_unless:event_type,member_remove', 'string', 'max:255'],
+            'members.*.global_name' => ['nullable', 'string', 'max:255'],
+            'members.*.nickname' => ['nullable', 'string', 'max:255'],
+            'members.*.avatar_hash' => ['nullable', 'string', 'max:255'],
+            'members.*.role_ids' => ['nullable', 'array'],
+            'members.*.role_ids.*' => ['string', 'max:32'],
+            'members.*.joined_at' => ['nullable', 'string'],
+        ]);
+
+        $summary = $this->syncService->ingestMembers($validated);
+
+        return response()->json([
+            'acknowledged' => true,
+            ...$summary,
+        ]);
+    }
+}

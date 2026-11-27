@@ -1,0 +1,397 @@
+<?php
+
+namespace App\Services\Discord;
+
+use App\Enums\ChannelAccessMode;
+use App\Enums\MemberStatus;
+use App\Models\ChannelAccessRule;
+use App\Models\DiscordChannel;
+use App\Models\DiscordRole;
+use App\Models\DiscordServer;
+use App\Models\LevelRoleMapping;
+use App\Models\Partner;
+use App\Models\User;
+use App\Services\Audit\AuditLogger;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Throwable;
+
+class DiscordSyncService
+{
+    public function __construct(
+        public DiscordBotClient $botClient,
+        public AuditLogger $auditLogger,
+    ) {}
+
+    /**
+     * Upsert guild, channels, and roles from a Bot snapshot payload.
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    public function ingestStructure(array $payload): DiscordServer
+    {
+        $now = now()->utc();
+
+        return DB::transaction(function () use ($payload, $now): DiscordServer {
+            /** @var array<string, mixed> $guildData */
+            $guildData = $payload['guild'];
+
+            $server = DiscordServer::query()->updateOrCreate(
+                ['guild_id' => (string) $guildData['guild_id']],
+                [
+                    'name' => (string) $guildData['name'],
+                    'icon_hash' => $guildData['icon_hash'] ?? null,
+                    'member_count' => (int) ($guildData['member_count'] ?? 0),
+                    'is_active' => true,
+                    'last_synced_at' => $now,
+                ],
+            );
+
+            if (is_array($payload['channels'] ?? null)) {
+                $seenChannelIds = [];
+                foreach ($payload['channels'] as $channelData) {
+                    $channelId = (string) $channelData['channel_id'];
+                    $seenChannelIds[] = $channelId;
+
+                    DiscordChannel::query()->updateOrCreate(
+                        ['channel_id' => $channelId],
+                        [
+                            'server_id' => $server->getKey(),
+                            'parent_id' => isset($channelData['parent_id']) ? (string) $channelData['parent_id'] : null,
+                            'name' => (string) $channelData['name'],
+                            'channel_type' => (string) ($channelData['channel_type'] ?? 'text'),
+                            'topic' => $channelData['topic'] ?? null,
+                            'position' => (int) ($channelData['position'] ?? 0),
+                            'is_active' => true,
+                            'synced_at' => $now,
+                        ],
+                    );
+                }
+
+                if (($payload['full_sync'] ?? false) === true) {
+                    DiscordChannel::query()
+                        ->where('server_id', $server->getKey())
+                        ->whereNotIn('channel_id', $seenChannelIds)
+                        ->update(['is_active' => false, 'synced_at' => $now]);
+                }
+            }
+
+            if (is_array($payload['roles'] ?? null)) {
+                $seenRoleIds = [];
+                foreach ($payload['roles'] as $roleData) {
+                    $roleId = (string) $roleData['role_id'];
+                    $seenRoleIds[] = $roleId;
+
+                    DiscordRole::query()->updateOrCreate(
+                        ['role_id' => $roleId],
+                        [
+                            'server_id' => $server->getKey(),
+                            'name' => (string) $roleData['name'],
+                            'color' => (int) ($roleData['color'] ?? 0),
+                            'position' => (int) ($roleData['position'] ?? 0),
+                            'is_managed' => (bool) ($roleData['is_managed'] ?? false),
+                            'is_active' => true,
+                            'synced_at' => $now,
+                        ],
+                    );
+                }
+
+                if (($payload['full_sync'] ?? false) === true) {
+                    DiscordRole::query()
+                        ->where('server_id', $server->getKey())
+                        ->whereNotIn('role_id', $seenRoleIds)
+                        ->update(['is_active' => false, 'synced_at' => $now]);
+                }
+            }
+
+            return $server;
+        });
+    }
+
+    /**
+     * Ingest member records or incremental member events from Bot.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array{synced: int, drift: int, removed: int}
+     */
+    public function ingestMembers(array $payload): array
+    {
+        $now = now()->utc();
+        $guildId = (string) $payload['guild_id'];
+        $eventType = (string) ($payload['event_type'] ?? 'full_sync');
+
+        $server = DiscordServer::query()->firstOrCreate(
+            ['guild_id' => $guildId],
+            ['name' => (string) ($payload['guild_name'] ?? "Server {$guildId}"), 'is_active' => true],
+        );
+
+        $mappings = LevelRoleMapping::query()
+            ->where('server_id', $server->getKey())
+            ->with('discordRole:id,role_id')
+            ->get();
+
+        $roleIdToLevelId = [];
+        $levelIdToPrimaryRoleIds = [];
+        foreach ($mappings as $mapping) {
+            $discordRoleId = $mapping->discordRole?->role_id;
+            if ($discordRoleId === null) {
+                continue;
+            }
+            $roleIdToLevelId[$discordRoleId] = $mapping->partner_level_id;
+            if ($mapping->is_primary) {
+                $levelIdToPrimaryRoleIds[$mapping->partner_level_id][] = $discordRoleId;
+            }
+        }
+
+        $syncedCount = 0;
+        $driftCount = 0;
+        $removedCount = 0;
+        $seenUserIds = [];
+
+        foreach ($payload['members'] as $memberData) {
+            $discordUserId = (string) $memberData['discord_user_id'];
+            $seenUserIds[] = $discordUserId;
+
+            if ($eventType === 'member_remove') {
+                $updated = Partner::query()
+                    ->where('server_id', $server->getKey())
+                    ->where('discord_user_id', $discordUserId)
+                    ->update([
+                        'member_status' => MemberStatus::Left->value,
+                        'synced_at' => $now,
+                    ]);
+                $removedCount += $updated;
+
+                continue;
+            }
+
+            /** @var list<string> $roleIds */
+            $roleIds = array_values(array_map('strval', $memberData['role_ids'] ?? []));
+
+            $partner = Partner::query()->firstOrNew([
+                'server_id' => $server->getKey(),
+                'discord_user_id' => $discordUserId,
+            ]);
+
+            $matchedLevelId = null;
+            foreach ($roleIds as $roleId) {
+                if (isset($roleIdToLevelId[$roleId])) {
+                    $matchedLevelId = $roleIdToLevelId[$roleId];
+                    break;
+                }
+            }
+
+            if ($partner->partner_level_id === null && $matchedLevelId !== null) {
+                $partner->partner_level_id = $matchedLevelId;
+            }
+
+            $syncStatus = 'synced';
+            if ($partner->partner_level_id !== null && isset($levelIdToPrimaryRoleIds[$partner->partner_level_id])) {
+                $expectedPrimaryRoles = $levelIdToPrimaryRoleIds[$partner->partner_level_id];
+                $missingRoles = array_diff($expectedPrimaryRoles, $roleIds);
+                if ($missingRoles !== []) {
+                    $syncStatus = 'drift';
+                    $driftCount++;
+                }
+            }
+
+            $partner->fill([
+                'username' => (string) $memberData['username'],
+                'global_name' => $memberData['global_name'] ?? null,
+                'nickname' => $memberData['nickname'] ?? null,
+                'avatar_hash' => $memberData['avatar_hash'] ?? null,
+                'discord_role_ids' => $roleIds,
+                'member_status' => $partner->exists && $partner->member_status === MemberStatus::Banned
+                    ? MemberStatus::Banned
+                    : MemberStatus::Active,
+                'sync_status' => $syncStatus,
+                'sync_error' => $syncStatus === 'drift' ? 'Discord 实际身份组与后台等级映射不一致' : null,
+                'joined_at' => isset($memberData['joined_at']) ? Carbon::parse((string) $memberData['joined_at'])->utc() : $partner->joined_at,
+                'synced_at' => $now,
+            ]);
+            $partner->save();
+            $syncedCount++;
+        }
+
+        if ($eventType === 'full_sync' && $seenUserIds !== []) {
+            $removedCount += Partner::query()
+                ->where('server_id', $server->getKey())
+                ->where('member_status', MemberStatus::Active->value)
+                ->whereNotIn('discord_user_id', $seenUserIds)
+                ->update([
+                    'member_status' => MemberStatus::Left->value,
+                    'synced_at' => $now,
+                ]);
+        }
+
+        return [
+            'synced' => $syncedCount,
+            'drift' => $driftCount,
+            'removed' => $removedCount,
+        ];
+    }
+
+    /**
+     * Push the partner's assigned level roles to Discord via Bot control API.
+     */
+    public function syncPartnerRoles(Partner $partner, ?User $actor = null): void
+    {
+        $partner->loadMissing(['server', 'partnerLevel']);
+
+        $guildId = $partner->server->guild_id;
+        $mappings = LevelRoleMapping::query()
+            ->where('server_id', $partner->server_id)
+            ->with('discordRole:id,role_id')
+            ->get();
+
+        $allMappedRoleIds = $mappings
+            ->map(fn (LevelRoleMapping $mapping): ?string => $mapping->discordRole?->role_id)
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        $targetRoleIds = $partner->partner_level_id === null
+            ? []
+            : $mappings
+                ->where('partner_level_id', $partner->partner_level_id)
+                ->where('is_primary', true)
+                ->map(fn (LevelRoleMapping $mapping): ?string => $mapping->discordRole?->role_id)
+                ->filter()
+                ->unique()
+                ->values()
+                ->all();
+
+        $removeRoleIds = array_values(array_diff($allMappedRoleIds, $targetRoleIds));
+
+        try {
+            $result = $this->botClient->syncMemberRoles(
+                guildId: $guildId,
+                discordUserId: $partner->discord_user_id,
+                addRoleIds: $targetRoleIds,
+                removeRoleIds: $removeRoleIds,
+            );
+
+            $partner->forceFill([
+                'discord_role_ids' => $result['role_ids'] ?? $targetRoleIds,
+                'sync_status' => 'synced',
+                'sync_error' => null,
+                'synced_at' => now()->utc(),
+            ])->save();
+
+            $this->auditLogger->record(
+                action: 'partner.roles_synced',
+                resourceType: Partner::class,
+                resourceId: (string) $partner->getKey(),
+                after: [
+                    'discord_user_id' => $partner->discord_user_id,
+                    'partner_level_id' => $partner->partner_level_id,
+                    'add_role_ids' => $targetRoleIds,
+                    'remove_role_ids' => $removeRoleIds,
+                ],
+                actor: $actor,
+                actorType: $actor !== null ? 'user' : 'system',
+            );
+        } catch (Throwable $exception) {
+            $partner->forceFill([
+                'sync_status' => 'failed',
+                'sync_error' => $exception->getMessage(),
+            ])->save();
+
+            $this->auditLogger->record(
+                action: 'partner.roles_sync_failed',
+                resourceType: Partner::class,
+                resourceId: (string) $partner->getKey(),
+                after: ['error' => $exception->getMessage()],
+                result: 'failure',
+                actor: $actor,
+                actorType: $actor !== null ? 'user' : 'system',
+            );
+
+            throw $exception;
+        }
+    }
+
+    /**
+     * Push channel tier permission overwrites to Discord and record sync state.
+     */
+    public function syncChannelPermissions(DiscordChannel $channel, ?User $actor = null): void
+    {
+        $channel->loadMissing('server');
+        $rules = ChannelAccessRule::query()
+            ->where('discord_channel_id', $channel->getKey())
+            ->get();
+
+        $mappings = LevelRoleMapping::query()
+            ->where('server_id', $channel->server_id)
+            ->with('discordRole:id,role_id')
+            ->get()
+            ->groupBy('partner_level_id');
+
+        $overwrites = [];
+        foreach ($rules as $rule) {
+            $levelMappings = $mappings->get($rule->partner_level_id, collect());
+            foreach ($levelMappings as $mapping) {
+                $roleId = $mapping->discordRole?->role_id;
+                if ($roleId === null) {
+                    continue;
+                }
+
+                $overwrites[] = [
+                    'role_id' => $roleId,
+                    'access_mode' => $rule->access_mode instanceof ChannelAccessMode
+                        ? $rule->access_mode->value
+                        : (string) $rule->access_mode,
+                ];
+            }
+        }
+
+        try {
+            $this->botClient->syncChannelPermissions(
+                guildId: $channel->server->guild_id,
+                channelId: $channel->channel_id,
+                overwrites: $overwrites,
+            );
+
+            $now = now()->utc();
+            ChannelAccessRule::query()
+                ->where('discord_channel_id', $channel->getKey())
+                ->update([
+                    'sync_status' => 'synced',
+                    'last_synced_at' => $now,
+                    'last_error' => null,
+                ]);
+
+            $this->auditLogger->record(
+                action: 'channel.permissions_synced',
+                resourceType: DiscordChannel::class,
+                resourceId: (string) $channel->getKey(),
+                after: [
+                    'channel_id' => $channel->channel_id,
+                    'overwrites' => $overwrites,
+                ],
+                actor: $actor,
+                actorType: $actor !== null ? 'user' : 'system',
+            );
+        } catch (Throwable $exception) {
+            ChannelAccessRule::query()
+                ->where('discord_channel_id', $channel->getKey())
+                ->update([
+                    'sync_status' => 'failed',
+                    'last_error' => $exception->getMessage(),
+                ]);
+
+            $this->auditLogger->record(
+                action: 'channel.permissions_sync_failed',
+                resourceType: DiscordChannel::class,
+                resourceId: (string) $channel->getKey(),
+                after: ['error' => $exception->getMessage()],
+                result: 'failure',
+                actor: $actor,
+                actorType: $actor !== null ? 'user' : 'system',
+            );
+
+            throw $exception;
+        }
+    }
+}
