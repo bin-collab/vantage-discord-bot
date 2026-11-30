@@ -9,12 +9,12 @@ class WebinarPolicy
 {
     public function viewAny(User $user): bool
     {
-        return $user->hasPermission('content.view');
+        return $user->hasPermission('content.view') || $user->hasPermission('content.manage');
     }
 
     public function view(User $user, Webinar $webinar): bool
     {
-        return $user->hasPermission('content.view');
+        return $this->viewAny($user);
     }
 
     public function create(User $user): bool

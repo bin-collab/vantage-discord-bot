@@ -9,18 +9,22 @@ use App\Filament\Resources\Tickets\Pages\ListTickets;
 use App\Filament\Resources\Tickets\Pages\ViewTicket;
 use App\Models\Ticket;
 use App\Models\User;
+use App\Services\Ticket\TicketService;
 use BackedEnum;
+use Filament\Actions\Action;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
+use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
@@ -152,6 +156,28 @@ class TicketResource extends Resource
                             ])
                             ->columns(3),
                     ]),
+                Section::make('指派与交接记录')
+                    ->collapsible()
+                    ->schema([
+                        RepeatableEntry::make('assignments')
+                            ->label('')
+                            ->schema([
+                                TextEntry::make('assignor.name')
+                                    ->label('操作人')
+                                    ->placeholder('系统'),
+                                TextEntry::make('assignee.name')
+                                    ->label('接收专员')
+                                    ->placeholder('取消指派'),
+                                TextEntry::make('created_at')
+                                    ->label('指派时间')
+                                    ->dateTime('Y-m-d H:i:s'),
+                                TextEntry::make('notes')
+                                    ->label('交接说明')
+                                    ->placeholder('无说明')
+                                    ->columnSpanFull(),
+                            ])
+                            ->columns(3),
+                    ]),
             ]);
     }
 
@@ -190,6 +216,15 @@ class TicketResource extends Resource
                     ->sortable(),
             ])
             ->filters([
+                Filter::make('assigned_to_me')
+                    ->label('指派给我的工单')
+                    ->query(fn (Builder $query): Builder => $query->where('assigned_to', auth()->id())),
+                Filter::make('unassigned')
+                    ->label('待认领（未分配）')
+                    ->query(fn (Builder $query): Builder => $query->whereNull('assigned_to')),
+                SelectFilter::make('assigned_to')
+                    ->label('负责人')
+                    ->relationship('assignee', 'name'),
                 SelectFilter::make('status')
                     ->label('状态')
                     ->options(collect(TicketStatus::cases())->mapWithKeys(
@@ -200,6 +235,23 @@ class TicketResource extends Resource
                     ->relationship('category', 'name'),
             ])
             ->recordActions([
+                Action::make('claim')
+                    ->label('认领')
+                    ->icon(Heroicon::OutlinedHandRaised)
+                    ->color('info')
+                    ->visible(function (Ticket $record): bool {
+                        $user = auth()->user();
+
+                        return $record->assigned_to === null
+                            && $user instanceof User
+                            && $user->can('update', $record);
+                    })
+                    ->action(function (Ticket $record): void {
+                        /** @var User $actor */
+                        $actor = auth()->user();
+                        app(TicketService::class)->assignTicket($record, $actor, $actor, '专员主动认领工单');
+                        Notification::make()->title("已认领工单 {$record->ticket_number}")->success()->send();
+                    }),
                 ViewAction::make(),
             ]);
     }

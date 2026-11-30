@@ -29,7 +29,7 @@ enum StaffRole: string
     {
         return match ($this) {
             self::Owner => '最高权限，由项目方掌握，禁止外部员工修改或移除。',
-            self::Admin => '负责日常系统配置与员工管理，无权修改或移除 Owner 控制权。',
+            self::Admin => '负责日常系统配置、业务运营管理与后台员工账号分配。',
             self::Moderator => '负责社群审核、违规处理与成员发送限制。',
             self::Support => '负责内部 FAQ 维护、工单处理与人工回复。',
             self::Marketing => '负责内容排程、公告发布与网络研讨会运营。',

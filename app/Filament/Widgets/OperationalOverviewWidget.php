@@ -15,6 +15,13 @@ use Filament\Widgets\StatsOverviewWidget\Stat;
 
 class OperationalOverviewWidget extends StatsOverviewWidget
 {
+    public static function canView(): bool
+    {
+        $user = auth()->user();
+
+        return $user instanceof User && $user->hasPermission('dashboard.view');
+    }
+
     protected function getStats(): array
     {
         /** @var User|null $user */

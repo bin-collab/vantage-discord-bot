@@ -9,12 +9,12 @@ class DailyAnalyticPolicy
 {
     public function viewAny(User $user): bool
     {
-        return $user->hasPermission('analytics.view');
+        return $user->hasPermission('analytics.view') || $user->hasPermission('analytics.export');
     }
 
     public function view(User $user, DailyAnalytic $analytic): bool
     {
-        return $user->hasPermission('analytics.view');
+        return $this->viewAny($user);
     }
 
     public function create(User $user): bool

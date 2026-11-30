@@ -9,7 +9,10 @@ class TicketPolicy
 {
     public function viewAny(User $user): bool
     {
-        return $user->hasPermission('tickets.view') || $user->hasPermission('compliance.view');
+        return $user->hasPermission('tickets.view')
+            || $user->hasPermission('tickets.manage')
+            || $user->hasPermission('compliance.view')
+            || $user->hasPermission('compliance.manage');
     }
 
     public function view(User $user, Ticket $ticket): bool
@@ -18,7 +21,7 @@ class TicketPolicy
             return $user->hasPermission('compliance.view') || $user->hasPermission('compliance.manage');
         }
 
-        return $user->hasPermission('tickets.view');
+        return $user->hasPermission('tickets.view') || $user->hasPermission('tickets.manage');
     }
 
     public function create(User $user): bool

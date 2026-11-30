@@ -47,6 +47,7 @@ class ViewTicket extends ViewRecord
                     );
 
                     Notification::make()->title('对外回复已发送')->success()->send();
+                    $this->record->refresh();
                     $this->refreshFormData(['status', 'first_response_at']);
                 }),
             Action::make('addInternalNote')
@@ -75,6 +76,7 @@ class ViewTicket extends ViewRecord
                     );
 
                     Notification::make()->title('已记录内部备注')->success()->send();
+                    $this->record->refresh();
                 }),
             Action::make('assignStaff')
                 ->label('分配专员')
@@ -86,7 +88,28 @@ class ViewTicket extends ViewRecord
                 ->schema([
                     Select::make('assigned_to')
                         ->label('指派给')
-                        ->options(fn (): array => User::query()->where('is_active', true)->pluck('name', 'id')->all())
+                        ->helperText('仅列出具备该工单处理权限的在职员工；已绑定 Discord ID 的专员将自动在工单私有线程内被 @ 通知并获得接入权限。')
+                        ->options(function (): array {
+                            /** @var Ticket $ticket */
+                            $ticket = $this->record;
+                            $ticket->loadMissing('category:id,is_compliance_only');
+                            $requiredPermission = $ticket->category?->is_compliance_only
+                                ? 'compliance.manage'
+                                : 'tickets.manage';
+
+                            return User::query()
+                                ->where('is_active', true)
+                                ->with('roles.permissions:id,slug')
+                                ->orderBy('name')
+                                ->get()
+                                ->filter(fn (User $user): bool => $user->hasPermission($requiredPermission))
+                                ->mapWithKeys(fn (User $user): array => [
+                                    $user->getKey() => filled($user->discord_user_id)
+                                        ? "{$user->name}（已绑定 Discord）"
+                                        : "{$user->name}（仅后台）",
+                                ])
+                                ->all();
+                        })
                         ->searchable()
                         ->nullable(),
                     Textarea::make('notes')
@@ -104,7 +127,21 @@ class ViewTicket extends ViewRecord
 
                     app(TicketService::class)->assignTicket($ticket, $assignee, $actor, $data['notes'] ?? null);
 
-                    Notification::make()->title('工单分配已更新')->success()->send();
+                    $this->record->refresh();
+                    $this->refreshFormData(['assigned_to', 'status']);
+
+                    $body = match (true) {
+                        $assignee === null => '已取消当前工单负责人指派。',
+                        filled($assignee->discord_user_id) && filled($ticket->discord_thread_id) => "已指派给 {$assignee->name}，并在 Discord 私有线程中 @ 通知该专员。",
+                        filled($assignee->discord_user_id) => "已指派给 {$assignee->name}，并记录交接流水。",
+                        default => "已指派给 {$assignee->name}（未绑定 Discord ID，仅在后台生效）。",
+                    };
+
+                    Notification::make()
+                        ->title('工单分配已更新')
+                        ->body($body)
+                        ->success()
+                        ->send();
                 }),
             Action::make('changeStatus')
                 ->label('变更状态')
@@ -129,6 +166,8 @@ class ViewTicket extends ViewRecord
 
                     app(TicketService::class)->updateStatus($ticket, TicketStatus::from((string) $data['status']), $actor);
 
+                    $this->record->refresh();
+                    $this->refreshFormData(['status']);
                     Notification::make()->title('工单状态已更新')->success()->send();
                 }),
         ];

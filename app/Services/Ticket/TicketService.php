@@ -98,9 +98,11 @@ class TicketService
     public function assignTicket(Ticket $ticket, ?User $assignee, User $actor, ?string $notes = null): void
     {
         $previousAssigneeId = $ticket->assigned_to;
-        $newStatus = $ticket->status === TicketStatus::New && $assignee !== null
-            ? TicketStatus::Assigned
-            : $ticket->status;
+        $newStatus = match (true) {
+            $ticket->status === TicketStatus::New && $assignee !== null => TicketStatus::Assigned,
+            $ticket->status === TicketStatus::Assigned && $assignee === null => TicketStatus::New,
+            default => $ticket->status,
+        };
 
         $ticket->forceFill([
             'assigned_to' => $assignee?->getKey(),
@@ -115,6 +117,42 @@ class TicketService
             'notes' => $notes,
             'created_at' => now()->utc(),
         ]);
+
+        $handoffText = $assignee !== null
+            ? "【工单指派】由 {$actor->name} 指派给 {$assignee->name} 处理"
+            : "【工单指派】由 {$actor->name} 取消当前专员指派";
+        if (filled($notes)) {
+            $handoffText .= "\n交接说明：{$notes}";
+        }
+
+        TicketMessage::query()->create([
+            'ticket_id' => $ticket->getKey(),
+            'sender_type' => 'staff',
+            'sender_id' => (string) $actor->getKey(),
+            'sender_name' => $actor->name,
+            'message' => $handoffText,
+            'is_internal' => true,
+        ]);
+
+        if ($assignee !== null && filled($assignee->discord_user_id) && filled($ticket->discord_thread_id)) {
+            try {
+                $ticket->loadMissing('server');
+                if ($ticket->server !== null) {
+                    $this->botClient->sendChannelMessage(
+                        guildId: $ticket->server->guild_id,
+                        channelId: (string) $ticket->discord_thread_id,
+                        content: "📌 工单 **{$ticket->ticket_number}** 已指派给专员 <@{$assignee->discord_user_id}>（{$assignee->name}）跟进处理。",
+                    );
+                }
+            } catch (Throwable $exception) {
+                Log::warning('Failed to notify assigned staff in Discord ticket thread', [
+                    'ticket_id' => $ticket->getKey(),
+                    'assignee_id' => $assignee->getKey(),
+                    'discord_thread_id' => $ticket->discord_thread_id,
+                    'error' => $exception->getMessage(),
+                ]);
+            }
+        }
 
         $this->auditLogger->record(
             action: 'ticket.assigned',

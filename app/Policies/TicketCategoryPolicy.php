@@ -9,12 +9,12 @@ class TicketCategoryPolicy
 {
     public function viewAny(User $user): bool
     {
-        return $user->hasPermission('tickets.view');
+        return $user->hasPermission('tickets.view') || $user->hasPermission('tickets.manage');
     }
 
     public function view(User $user, TicketCategory $category): bool
     {
-        return $user->hasPermission('tickets.view');
+        return $this->viewAny($user);
     }
 
     public function create(User $user): bool

@@ -46,4 +46,20 @@ class TicketAssignment extends Model
     {
         return $this->belongsTo(User::class, 'assigned_to');
     }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function assignor(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'assigned_by');
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function previousAssignee(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'assigned_from');
+    }
 }

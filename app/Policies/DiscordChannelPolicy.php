@@ -9,12 +9,12 @@ class DiscordChannelPolicy
 {
     public function viewAny(User $user): bool
     {
-        return $user->hasPermission('channels.view');
+        return $user->hasPermission('channels.view') || $user->hasPermission('channels.manage');
     }
 
     public function view(User $user, DiscordChannel $channel): bool
     {
-        return $user->hasPermission('channels.view');
+        return $this->viewAny($user);
     }
 
     public function create(User $user): bool

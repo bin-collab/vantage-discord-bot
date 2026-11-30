@@ -2,6 +2,7 @@
 
 namespace App\Filament\Widgets;
 
+use App\Enums\StaffRole;
 use App\Models\AuditLog;
 use App\Models\User;
 use Filament\Widgets\StatsOverviewWidget;
@@ -12,6 +13,13 @@ use Illuminate\Support\Facades\Cache;
 class BotHealthWidget extends StatsOverviewWidget
 {
     protected ?string $pollingInterval = '30s';
+
+    public static function canView(): bool
+    {
+        $user = auth()->user();
+
+        return $user instanceof User && $user->hasPermission('dashboard.view');
+    }
 
     protected function getStats(): array
     {
@@ -37,9 +45,18 @@ class BotHealthWidget extends StatsOverviewWidget
             ->where('created_at', '>=', now()->utc()->subDay())
             ->count();
 
-        $activeStaffCount = User::query()->where('is_active', true)->count();
-        $discordBoundCount = User::query()
+        $currentUser = auth()->user();
+        $isOwner = $currentUser instanceof User && $currentUser->isOwner();
+
+        $staffBaseQuery = User::query()
             ->where('is_active', true)
+            ->when(
+                ! $isOwner,
+                fn ($q) => $q->whereDoesntHave('roles', fn ($r) => $r->where('slug', StaffRole::Owner->value)),
+            );
+
+        $activeStaffCount = (clone $staffBaseQuery)->count();
+        $discordBoundCount = (clone $staffBaseQuery)
             ->whereNotNull('discord_user_id')
             ->count();
 

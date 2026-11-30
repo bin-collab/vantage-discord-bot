@@ -114,4 +114,53 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
             ->whereHas('permissions', fn ($query) => $query->where('slug', $permissionSlug))
             ->exists();
     }
+
+    /**
+     * Get all unique permission slugs currently granted to this user.
+     *
+     * @return list<string>
+     */
+    public function permissionSlugs(): array
+    {
+        if (! $this->is_active) {
+            return [];
+        }
+
+        if ($this->isOwner()) {
+            return Permission::query()->pluck('slug')->all();
+        }
+
+        return $this->roles()
+            ->with('permissions:id,slug')
+            ->get()
+            ->flatMap(fn (Role $role) => $role->permissions->pluck('slug'))
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Determine whether this user can view, assign, or manage the given role without privilege escalation.
+     */
+    public function canDelegateRole(Role $role): bool
+    {
+        if ($this->isOwner()) {
+            return true;
+        }
+
+        if ($role->slug === StaffRole::Owner->value) {
+            return false;
+        }
+
+        $heldSlugs = $this->permissionSlugs();
+        $roleSlugs = $role->permissions()->pluck('slug')->all();
+
+        foreach ($roleSlugs as $slug) {
+            if (! in_array($slug, $heldSlugs, true)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
 }

@@ -10,17 +10,23 @@ class RolePolicy
 {
     public function viewAny(User $user): bool
     {
-        return $user->hasPermission('roles.view') || $user->hasPermission('staff.manage');
+        return $user->hasPermission('roles.view')
+            || $user->hasPermission('roles.manage')
+            || $user->hasPermission('staff.manage');
     }
 
     public function view(User $user, Role $role): bool
     {
-        return $this->viewAny($user);
+        if (! $this->viewAny($user)) {
+            return false;
+        }
+
+        return $user->canDelegateRole($role);
     }
 
     public function create(User $user): bool
     {
-        return $user->isOwner();
+        return $user->isOwner() || $user->hasPermission('roles.manage');
     }
 
     public function update(User $user, Role $role): bool
@@ -29,15 +35,23 @@ class RolePolicy
             return false;
         }
 
-        return $user->isOwner();
+        if (! ($user->isOwner() || $user->hasPermission('roles.manage'))) {
+            return false;
+        }
+
+        return $user->canDelegateRole($role);
     }
 
     public function delete(User $user, Role $role): bool
     {
-        if ($role->is_system) {
+        if ($role->slug === StaffRole::Owner->value) {
             return false;
         }
 
-        return $user->isOwner();
+        if (! ($user->isOwner() || $user->hasPermission('roles.manage'))) {
+            return false;
+        }
+
+        return $user->canDelegateRole($role);
     }
 }

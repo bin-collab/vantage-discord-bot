@@ -40,6 +40,18 @@ class UserResource extends Resource
 
     protected static ?int $navigationSort = 1;
 
+    public static function getEloquentQuery(): Builder
+    {
+        $query = parent::getEloquentQuery();
+        $currentUser = auth()->user();
+
+        if (! ($currentUser instanceof User && $currentUser->isOwner())) {
+            $query->whereDoesntHave('roles', fn (Builder $q): Builder => $q->where('slug', StaffRole::Owner->value));
+        }
+
+        return $query;
+    }
+
     public static function form(Schema $schema): Schema
     {
         return $schema
@@ -86,6 +98,13 @@ class UserResource extends Resource
                                     $currentUser = auth()->user();
                                     if (! ($currentUser instanceof User && $currentUser->isOwner())) {
                                         $query->where('slug', '!=', StaffRole::Owner->value);
+
+                                        $heldSlugs = $currentUser instanceof User ? $currentUser->permissionSlugs() : [];
+                                        if ($heldSlugs === []) {
+                                            $query->whereDoesntHave('permissions');
+                                        } else {
+                                            $query->whereDoesntHave('permissions', fn (Builder $q): Builder => $q->whereNotIn('slug', $heldSlugs));
+                                        }
                                     }
 
                                     return $query->orderBy('id');
@@ -94,7 +113,13 @@ class UserResource extends Resource
                             ->multiple()
                             ->preload()
                             ->required()
-                            ->helperText('Owner 最高权限角色仅允许现有 Owner 分配。'),
+                            ->helperText(function (): string {
+                                $currentUser = auth()->user();
+
+                                return $currentUser instanceof User && $currentUser->isOwner()
+                                    ? 'Owner 最高权限角色仅允许现有 Owner 分配。'
+                                    : '可为员工分配一个或多个工作角色。';
+                            }),
                     ]),
             ]);
     }

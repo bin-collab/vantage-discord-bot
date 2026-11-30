@@ -5,6 +5,8 @@ namespace Tests\Feature\Ai;
 use App\Enums\AiDecisionType;
 use App\Enums\StaffRole;
 use App\Enums\TicketStatus;
+use App\Filament\Resources\Tickets\Pages\ListTickets;
+use App\Filament\Resources\Tickets\Pages\ViewTicket;
 use App\Models\DiscordServer;
 use App\Models\KnowledgeBase;
 use App\Models\KnowledgeDocument;
@@ -21,6 +23,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 class AiFaqAndTicketTest extends TestCase
@@ -346,6 +349,72 @@ class AiFaqAndTicketTest extends TestCase
             'resource_id' => (string) $ticket->getKey(),
             'result' => 'failure',
         ]);
+    }
+
+    public function test_ticket_assignment_updates_view_records_handoff_notifies_discord_and_allows_claim(): void
+    {
+        $server = DiscordServer::query()->create([
+            'guild_id' => '1575351957583831103',
+            'name' => 'Vantage Partners',
+        ]);
+
+        $category = TicketCategory::query()->where('code', 'account')->firstOrFail();
+        $ticket = app(TicketService::class)->createTicket([
+            'server_id' => $server->getKey(),
+            'discord_user_id' => '7030',
+            'discord_thread_id' => '777111',
+            'category_id' => $category->getKey(),
+            'subject' => '专员指派联动测试',
+            'description' => '需要专员跟进',
+        ]);
+
+        $admin = $this->createUserWithRole(StaffRole::Admin);
+        $support = $this->createUserWithRole(StaffRole::Support);
+        $support->forceFill(['discord_user_id' => '888099'])->save();
+
+        Http::fake([
+            'http://127.0.0.1:3100/actions/send-message' => Http::response(['discord_message_id' => '555666'], 200),
+        ]);
+
+        Livewire::actingAs($admin)
+            ->test(ViewTicket::class, ['record' => $ticket->getKey()])
+            ->callAction('assignStaff', data: [
+                'assigned_to' => $support->getKey(),
+                'notes' => '请核对出金渠道状态',
+            ])
+            ->assertSee($support->name)
+            ->assertSee('请核对出金渠道状态');
+
+        Http::assertSent(fn ($request) => $request->url() === 'http://127.0.0.1:3100/actions/send-message'
+            && $request['channel_id'] === '777111'
+            && str_contains((string) $request['content'], '<@888099>'));
+
+        $this->assertSame($support->getKey(), $ticket->fresh()->assigned_to);
+        $this->assertSame(TicketStatus::Assigned, $ticket->fresh()->status);
+        $this->assertDatabaseHas('ticket_assignments', [
+            'ticket_id' => $ticket->getKey(),
+            'assigned_to' => $support->getKey(),
+            'notes' => '请核对出金渠道状态',
+        ]);
+        $this->assertDatabaseHas('ticket_messages', [
+            'ticket_id' => $ticket->getKey(),
+            'is_internal' => true,
+        ]);
+
+        $unassignedTicket = app(TicketService::class)->createTicket([
+            'server_id' => $server->getKey(),
+            'discord_user_id' => '7031',
+            'category_id' => $category->getKey(),
+            'subject' => '待认领测试',
+            'description' => '等待认领',
+        ]);
+
+        Livewire::actingAs($support)
+            ->test(ListTickets::class)
+            ->callTableAction('claim', $unassignedTicket);
+
+        $this->assertSame($support->getKey(), $unassignedTicket->fresh()->assigned_to);
+        $this->assertSame(TicketStatus::Assigned, $unassignedTicket->fresh()->status);
     }
 
     /**

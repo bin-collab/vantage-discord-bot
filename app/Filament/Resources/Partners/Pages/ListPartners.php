@@ -24,7 +24,7 @@ class ListPartners extends ListRecords
                 ->visible(function (): bool {
                     $user = auth()->user();
 
-                    return $user instanceof User && $user->hasPermission('partners.manage');
+                    return $user instanceof User && ($user->hasPermission('partners.manage') || $user->hasPermission('bot.manage'));
                 })
                 ->action(function (): void {
                     try {

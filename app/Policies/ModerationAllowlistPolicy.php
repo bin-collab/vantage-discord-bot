@@ -9,12 +9,12 @@ class ModerationAllowlistPolicy
 {
     public function viewAny(User $user): bool
     {
-        return $user->hasPermission('moderation.view');
+        return $user->hasPermission('moderation.view') || $user->hasPermission('moderation.manage');
     }
 
     public function view(User $user, ModerationAllowlist $allowlist): bool
     {
-        return $user->hasPermission('moderation.view');
+        return $this->viewAny($user);
     }
 
     public function create(User $user): bool

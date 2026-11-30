@@ -2,9 +2,12 @@
 
 namespace App\Filament\Resources\AuditLogs;
 
+use App\Enums\StaffRole;
 use App\Filament\Resources\AuditLogs\Pages\ListAuditLogs;
 use App\Filament\Resources\AuditLogs\Pages\ViewAuditLog;
 use App\Models\AuditLog;
+use App\Models\Role;
+use App\Models\User;
 use BackedEnum;
 use Filament\Actions\ViewAction;
 use Filament\Infolists\Components\TextEntry;
@@ -15,6 +18,7 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use UnitEnum;
 
 class AuditLogResource extends Resource
@@ -36,6 +40,49 @@ class AuditLogResource extends Resource
     public static function canCreate(): bool
     {
         return false;
+    }
+
+    public static function getEloquentQuery(): Builder
+    {
+        $query = parent::getEloquentQuery();
+        $currentUser = auth()->user();
+
+        if (! ($currentUser instanceof User && $currentUser->isOwner())) {
+            $ownerUserIds = User::query()
+                ->whereHas('roles', fn (Builder $q): Builder => $q->where('slug', StaffRole::Owner->value))
+                ->pluck('id')
+                ->map(fn ($id): string => (string) $id)
+                ->all();
+
+            $ownerRoleId = Role::query()
+                ->where('slug', StaffRole::Owner->value)
+                ->value('id');
+
+            if ($ownerUserIds !== []) {
+                $query->where(function (Builder $q) use ($ownerUserIds): void {
+                    $q->where('actor_type', '!=', 'user')
+                        ->orWhereNull('actor_id')
+                        ->orWhereNotIn('actor_id', $ownerUserIds);
+                });
+
+                $query->where(function (Builder $q) use ($ownerUserIds): void {
+                    $q->where('resource_type', '!=', User::class)
+                        ->orWhereNull('resource_id')
+                        ->orWhereNotIn('resource_id', $ownerUserIds);
+                });
+            }
+
+            if ($ownerRoleId !== null) {
+                $ownerRoleIdStr = (string) $ownerRoleId;
+                $query->where(function (Builder $q) use ($ownerRoleIdStr): void {
+                    $q->where('resource_type', '!=', Role::class)
+                        ->orWhereNull('resource_id')
+                        ->orWhere('resource_id', '!=', $ownerRoleIdStr);
+                });
+            }
+        }
+
+        return $query;
     }
 
     public static function infolist(Schema $schema): Schema

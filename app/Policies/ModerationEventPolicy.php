@@ -9,12 +9,15 @@ class ModerationEventPolicy
 {
     public function viewAny(User $user): bool
     {
-        return $user->hasPermission('moderation.view') || $user->hasPermission('compliance.view');
+        return $user->hasPermission('moderation.view')
+            || $user->hasPermission('moderation.manage')
+            || $user->hasPermission('compliance.view')
+            || $user->hasPermission('compliance.manage');
     }
 
     public function view(User $user, ModerationEvent $event): bool
     {
-        return $user->hasPermission('moderation.view') || $user->hasPermission('compliance.view');
+        return $this->viewAny($user);
     }
 
     public function create(User $user): bool

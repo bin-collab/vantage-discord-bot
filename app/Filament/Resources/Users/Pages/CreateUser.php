@@ -2,7 +2,6 @@
 
 namespace App\Filament\Resources\Users\Pages;
 
-use App\Enums\StaffRole;
 use App\Filament\Resources\Users\UserResource;
 use App\Models\Role;
 use App\Models\User;
@@ -20,11 +19,13 @@ class CreateUser extends CreateRecord
         $selectedRoleIds = $this->data['roles'] ?? [];
 
         if (! ($currentUser instanceof User && $currentUser->isOwner())) {
-            $ownerRoleId = Role::query()->where('slug', StaffRole::Owner->value)->value('id');
-            if ($ownerRoleId !== null && in_array($ownerRoleId, $selectedRoleIds, false)) {
-                throw ValidationException::withMessages([
-                    'data.roles' => '只有最高管理员 (Owner) 可以分配 Owner 角色。',
-                ]);
+            $roles = Role::query()->whereIn('id', $selectedRoleIds)->get();
+            foreach ($roles as $role) {
+                if (! ($currentUser instanceof User && $currentUser->canDelegateRole($role))) {
+                    throw ValidationException::withMessages([
+                        'data.roles' => '无权分配超出自身权限范围的角色。',
+                    ]);
+                }
             }
         }
 

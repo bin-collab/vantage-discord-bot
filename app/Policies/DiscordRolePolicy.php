@@ -9,7 +9,10 @@ class DiscordRolePolicy
 {
     public function viewAny(User $user): bool
     {
-        return $user->hasPermission('channels.view') || $user->hasPermission('partners.view');
+        return $user->hasPermission('channels.view')
+            || $user->hasPermission('channels.manage')
+            || $user->hasPermission('partners.view')
+            || $user->hasPermission('partners.manage');
     }
 
     public function view(User $user, DiscordRole $role): bool

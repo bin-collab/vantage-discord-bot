@@ -9,12 +9,12 @@ class PartnerLevelPolicy
 {
     public function viewAny(User $user): bool
     {
-        return $user->hasPermission('partners.view');
+        return $user->hasPermission('partners.view') || $user->hasPermission('partners.manage');
     }
 
     public function view(User $user, PartnerLevel $partnerLevel): bool
     {
-        return $user->hasPermission('partners.view');
+        return $this->viewAny($user);
     }
 
     public function create(User $user): bool
