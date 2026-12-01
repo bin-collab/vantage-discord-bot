@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Tickets\Pages;
 
 use App\Enums\TicketStatus;
 use App\Filament\Resources\Tickets\TicketResource;
+use App\Models\DiscordChannel;
 use App\Models\Ticket;
 use App\Models\User;
 use App\Services\Ticket\TicketService;
@@ -84,6 +85,7 @@ class ViewTicket extends ViewRecord
                 ->visible(fn (): bool => auth()->user()?->can('update', $this->record) ?? false)
                 ->fillForm(fn (): array => [
                     'assigned_to' => $this->record->assigned_to,
+                    'target_channel_id' => $this->record->discord_channel_id,
                 ])
                 ->schema([
                     Select::make('assigned_to')
@@ -112,6 +114,25 @@ class ViewTicket extends ViewRecord
                         })
                         ->searchable()
                         ->nullable(),
+                    Select::make('target_channel_id')
+                        ->label('分配到频道（可选）')
+                        ->helperText('留空或保持原频道则继续使用当前私有线程；选择新频道将在目标频道创建新私有线程并归档旧线程。')
+                        ->options(function (): array {
+                            /** @var Ticket $ticket */
+                            $ticket = $this->record;
+
+                            return DiscordChannel::query()
+                                ->where('server_id', $ticket->server_id)
+                                ->where('is_active', true)
+                                ->whereIn('channel_type', ['text', 'announcement'])
+                                ->orderBy('position')
+                                ->orderBy('name')
+                                ->pluck('name', 'channel_id')
+                                ->map(fn (string $name): string => "#{$name}")
+                                ->all();
+                        })
+                        ->searchable()
+                        ->nullable(),
                     Textarea::make('notes')
                         ->label('交接说明')
                         ->rows(2),
@@ -124,11 +145,14 @@ class ViewTicket extends ViewRecord
                     $assignee = filled($data['assigned_to'] ?? null)
                         ? User::query()->find($data['assigned_to'])
                         : null;
+                    $targetChannelId = filled($data['target_channel_id'] ?? null)
+                        ? (string) $data['target_channel_id']
+                        : null;
 
-                    app(TicketService::class)->assignTicket($ticket, $assignee, $actor, $data['notes'] ?? null);
+                    app(TicketService::class)->assignTicket($ticket, $assignee, $actor, $data['notes'] ?? null, $targetChannelId);
 
                     $this->record->refresh();
-                    $this->refreshFormData(['assigned_to', 'status']);
+                    $this->refreshFormData(['assigned_to', 'status', 'discord_channel_id', 'discord_thread_id']);
 
                     $body = match (true) {
                         $assignee === null => '已取消当前工单负责人指派。',

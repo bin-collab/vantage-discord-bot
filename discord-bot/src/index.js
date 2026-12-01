@@ -113,6 +113,22 @@ function mapChannelType(type) {
     }
 }
 
+function toDiscordChannelType(type) {
+    switch (type) {
+        case 'voice':
+            return ChannelType.GuildVoice;
+        case 'category':
+            return ChannelType.GuildCategory;
+        case 'announcement':
+            return ChannelType.GuildAnnouncement;
+        case 'forum':
+            return ChannelType.GuildForum;
+        case 'text':
+        default:
+            return ChannelType.GuildText;
+    }
+}
+
 function serializeMember(member) {
     return {
         discord_user_id: member.id,
@@ -533,12 +549,23 @@ client.on(Events.MessageUpdate, async (_oldMessage, newMessage) => {
 client.on(Events.GuildMemberAdd, async (member) => {
     if (member.user.bot) return;
     try {
-        await api.syncMembers({
+        const res = await api.syncMembers({
             guild_id: member.guild.id,
             guild_name: member.guild.name,
             event_type: 'member_add',
             members: [serializeMember(member)],
         });
+
+        if (res?.welcome_delivery?.channel_id && res?.welcome_delivery?.content) {
+            try {
+                const welcomeChannel = await member.guild.channels.fetch(String(res.welcome_delivery.channel_id));
+                if (welcomeChannel && 'send' in welcomeChannel) {
+                    await welcomeChannel.send({ content: String(res.welcome_delivery.content) });
+                }
+            } catch (welcomeErr) {
+                console.error('[discord-bot] Failed to send welcome message:', welcomeErr.message);
+            }
+        }
     } catch (error) {
         console.error('[discord-bot] GuildMemberAdd sync failed:', error.message);
     }
@@ -1003,6 +1030,93 @@ const controlServer = http.createServer(async (req, res) => {
                 return;
             }
 
+            if (req.url === '/actions/create-channel') {
+                const guild = await resolveTargetGuild(body.guild_id);
+                if (!guild) throw new Error('Guild not found');
+
+                const channelType = toDiscordChannelType(String(body.channel_type || 'text'));
+                const createOptions = {
+                    name: String(body.name || 'new-channel').slice(0, 100),
+                    type: channelType,
+                    reason: 'PCMS admin created channel',
+                };
+
+                if (channelType !== ChannelType.GuildCategory && body.parent_id) {
+                    createOptions.parent = String(body.parent_id);
+                }
+
+                if (
+                    body.topic &&
+                    [ChannelType.GuildText, ChannelType.GuildAnnouncement, ChannelType.GuildForum].includes(channelType)
+                ) {
+                    createOptions.topic = String(body.topic).slice(0, 1024);
+                }
+
+                const created = await guild.channels.create(createOptions);
+                sendJson(res, 201, {
+                    channel_id: created.id,
+                    parent_id: created.parentId || null,
+                    name: created.name,
+                    channel_type: mapChannelType(created.type),
+                    topic: 'topic' in created ? created.topic || null : null,
+                    position: 'rawPosition' in created ? created.rawPosition : 0,
+                });
+                return;
+            }
+
+            if (req.url === '/actions/update-channel') {
+                const guild = await resolveTargetGuild(body.guild_id);
+                if (!guild) throw new Error('Guild not found');
+
+                const channel = await guild.channels.fetch(String(body.channel_id));
+                if (!channel) throw new Error('Channel not found');
+
+                const editPayload = {};
+                if (typeof body.name === 'string' && body.name.trim()) {
+                    editPayload.name = body.name.trim().slice(0, 100);
+                }
+                if (channel.type !== ChannelType.GuildCategory && 'parent_id' in body) {
+                    editPayload.parent = body.parent_id ? String(body.parent_id) : null;
+                }
+                if (
+                    'topic' in body &&
+                    [ChannelType.GuildText, ChannelType.GuildAnnouncement, ChannelType.GuildForum].includes(channel.type)
+                ) {
+                    editPayload.topic = body.topic ? String(body.topic).slice(0, 1024) : null;
+                }
+
+                const updated = await channel.edit(editPayload, 'PCMS admin updated channel');
+                sendJson(res, 200, {
+                    channel_id: updated.id,
+                    parent_id: updated.parentId || null,
+                    name: updated.name,
+                    channel_type: mapChannelType(updated.type),
+                    topic: 'topic' in updated ? updated.topic || null : null,
+                    position: 'rawPosition' in updated ? updated.rawPosition : 0,
+                });
+                return;
+            }
+
+            if (req.url === '/actions/delete-channel') {
+                const guild = await resolveTargetGuild(body.guild_id);
+                if (!guild) throw new Error('Guild not found');
+
+                try {
+                    const channel = await guild.channels.fetch(String(body.channel_id));
+                    if (channel) {
+                        await channel.delete(String(body.reason || 'PCMS admin deleted channel'));
+                    }
+                    sendJson(res, 200, { deleted: true, channel_id: String(body.channel_id) });
+                } catch (err) {
+                    if (err?.code === 10003) {
+                        sendJson(res, 200, { deleted: true, already_missing: true, channel_id: String(body.channel_id) });
+                        return;
+                    }
+                    throw err;
+                }
+                return;
+            }
+
             if (req.url === '/actions/remove-timeout') {
                 const guild = await resolveTargetGuild(body.guild_id);
                 if (!guild) throw new Error('Guild not found');
@@ -1091,6 +1205,51 @@ const controlServer = http.createServer(async (req, res) => {
                     discord_message_id: primaryMessage.id,
                     discord_message_ids: sentMessages.map((msg) => msg.id),
                     channel_id: channel.id,
+                });
+                return;
+            }
+
+            if (req.url === '/actions/create-ticket-thread') {
+                const guild = await resolveTargetGuild(body.guild_id);
+                if (!guild) throw new Error('Guild not found');
+
+                const targetChannel = await guild.channels.fetch(String(body.channel_id));
+                if (!targetChannel || !('threads' in targetChannel)) {
+                    throw new Error('Target channel not found or does not support threads.');
+                }
+
+                const thread = await targetChannel.threads.create({
+                    name: String(body.thread_name || `ticket-${body.ticket_number || 'support'}`).slice(0, 90),
+                    type: ChannelType.PrivateThread,
+                    reason: `PCMS Ticket ${body.ticket_number || ''}: ${body.subject || ''}`.slice(0, 100),
+                });
+
+                threadTracker.markTicketThread(thread.id);
+
+                if (body.partner_discord_id) {
+                    await thread.members.add(String(body.partner_discord_id)).catch(() => {});
+                }
+                if (body.staff_discord_id) {
+                    await thread.members.add(String(body.staff_discord_id)).catch(() => {});
+                }
+
+                if (body.welcome_text) {
+                    await thread.send(String(body.welcome_text));
+                }
+
+                if (body.previous_thread_id && String(body.previous_thread_id) !== thread.id) {
+                    const oldThread = await guild.channels.fetch(String(body.previous_thread_id)).catch(() => null);
+                    if (oldThread && 'send' in oldThread) {
+                        await oldThread.send(`📌 本工单已分配至 <#${targetChannel.id}>，请前往新私有讨论串 <#${thread.id}> 继续沟通。`).catch(() => {});
+                        if ('setArchived' in oldThread) {
+                            await oldThread.setArchived(true).catch(() => {});
+                        }
+                    }
+                }
+
+                sendJson(res, 201, {
+                    thread_id: thread.id,
+                    channel_id: targetChannel.id,
                 });
                 return;
             }

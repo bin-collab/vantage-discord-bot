@@ -7,6 +7,7 @@ use App\Enums\TicketStatus;
 use App\Filament\Resources\Tickets\Pages\CreateTicket;
 use App\Filament\Resources\Tickets\Pages\ListTickets;
 use App\Filament\Resources\Tickets\Pages\ViewTicket;
+use App\Models\DiscordChannel;
 use App\Models\Ticket;
 use App\Models\User;
 use App\Services\Ticket\TicketService;
@@ -118,6 +119,12 @@ class TicketResource extends Resource
                             ->color(fn (TicketPriority $state): string => $state->color()),
                         TextEntry::make('discord_user_id')
                             ->label('Discord User ID')
+                            ->placeholder('-'),
+                        TextEntry::make('discord_channel_id')
+                            ->label('所在 Discord 频道')
+                            ->formatStateUsing(fn (?string $state): string => filled($state)
+                                ? ('#'.(DiscordChannel::query()->where('channel_id', $state)->value('name') ?? $state))
+                                : '-')
                             ->placeholder('-'),
                         TextEntry::make('assignee.name')
                             ->label('当前处理人')

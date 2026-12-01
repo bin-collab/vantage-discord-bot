@@ -16,6 +16,9 @@ class DiscordServer extends Model
         'icon_hash',
         'member_count',
         'compliance_channel_id',
+        'welcome_enabled',
+        'welcome_channel_id',
+        'welcome_message',
         'is_active',
         'last_synced_at',
     ];
@@ -27,9 +30,23 @@ class DiscordServer extends Model
     {
         return [
             'member_count' => 'integer',
+            'welcome_enabled' => 'boolean',
             'is_active' => 'boolean',
             'last_synced_at' => 'datetime',
         ];
+    }
+
+    public function renderWelcomeMessage(string $discordUserId, string $username): string
+    {
+        $template = filled($this->welcome_message)
+            ? (string) $this->welcome_message
+            : "欢迎 {user} 加入 **{server}** 合作伙伴社群！🎉\n您可以直接使用 `/faq` 向 AI 助理咨询运营规则，或使用 `/ticket` 联系专属支持专员。";
+
+        return strtr($template, [
+            '{user}' => "<@{$discordUserId}>",
+            '{username}' => $username,
+            '{server}' => $this->name,
+        ]);
     }
 
     /**

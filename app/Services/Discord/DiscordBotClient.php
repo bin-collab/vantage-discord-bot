@@ -54,6 +54,43 @@ class DiscordBotClient
     }
 
     /**
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    public function createChannel(string $guildId, array $payload): array
+    {
+        return $this->post('/actions/create-channel', [
+            'guild_id' => $guildId,
+            ...$payload,
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    public function updateChannel(string $guildId, string $channelId, array $payload): array
+    {
+        return $this->post('/actions/update-channel', [
+            'guild_id' => $guildId,
+            'channel_id' => $channelId,
+            ...$payload,
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function deleteChannel(string $guildId, string $channelId, string $reason = 'PCMS admin deleted channel'): array
+    {
+        return $this->post('/actions/delete-channel', [
+            'guild_id' => $guildId,
+            'channel_id' => $channelId,
+            'reason' => $reason,
+        ]);
+    }
+
+    /**
      * @return array<string, mixed>
      */
     public function removeMemberTimeout(string $guildId, string $discordUserId, string $reason = 'PCMS review'): array
@@ -84,6 +121,19 @@ class DiscordBotClient
             'pin' => $pin,
             'unpin_previous' => $unpinPrevious,
             'embed' => $embed,
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    public function createTicketThread(string $guildId, string $channelId, array $payload): array
+    {
+        return $this->post('/actions/create-ticket-thread', [
+            'guild_id' => $guildId,
+            'channel_id' => $channelId,
+            ...$payload,
         ]);
     }
 

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\Internal;
 
 use App\Http\Controllers\Controller;
+use App\Models\DiscordServer;
 use App\Services\Discord\DiscordSyncService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -64,9 +65,29 @@ class DiscordSyncController extends Controller
 
         $summary = $this->syncService->ingestMembers($validated);
 
+        $welcomeDelivery = null;
+        if (($validated['event_type'] ?? null) === 'member_add' && isset($validated['members'][0])) {
+            $server = DiscordServer::query()
+                ->where('guild_id', $validated['guild_id'])
+                ->where('is_active', true)
+                ->first();
+
+            if ($server !== null && $server->welcome_enabled && filled($server->welcome_channel_id)) {
+                $firstMember = $validated['members'][0];
+                $discordUserId = (string) $firstMember['discord_user_id'];
+                $username = (string) ($firstMember['username'] ?? $discordUserId);
+
+                $welcomeDelivery = [
+                    'channel_id' => (string) $server->welcome_channel_id,
+                    'content' => $server->renderWelcomeMessage($discordUserId, $username),
+                ];
+            }
+        }
+
         return response()->json([
             'acknowledged' => true,
             ...$summary,
+            'welcome_delivery' => $welcomeDelivery,
         ]);
     }
 }

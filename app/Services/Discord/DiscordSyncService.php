@@ -394,4 +394,132 @@ class DiscordSyncService
             throw $exception;
         }
     }
+
+    /**
+     * Create a channel on Discord first, then mirror it into the local database.
+     *
+     * @param  array{name: string, channel_type: string, parent_id?: string|null, topic?: string|null}  $data
+     */
+    public function createDiscordChannel(array $data, ?User $actor = null): DiscordChannel
+    {
+        $server = DiscordServer::query()->where('is_active', true)->first();
+        if ($server === null) {
+            throw new \RuntimeException('尚未同步任何活跃的 Discord 服务器，请先启动 Bot 完成连接。');
+        }
+
+        $result = $this->botClient->createChannel($server->guild_id, [
+            'name' => (string) $data['name'],
+            'channel_type' => (string) ($data['channel_type'] ?? 'text'),
+            'parent_id' => $data['parent_id'] ?? null,
+            'topic' => $data['topic'] ?? null,
+        ]);
+
+        $channel = DiscordChannel::query()->updateOrCreate(
+            ['channel_id' => (string) $result['channel_id']],
+            [
+                'server_id' => $server->getKey(),
+                'parent_id' => $result['parent_id'] ?? null,
+                'name' => (string) ($result['name'] ?? $data['name']),
+                'channel_type' => (string) ($result['channel_type'] ?? $data['channel_type'] ?? 'text'),
+                'topic' => $result['topic'] ?? ($data['topic'] ?? null),
+                'position' => (int) ($result['position'] ?? 0),
+                'is_active' => true,
+                'synced_at' => now()->utc(),
+            ],
+        );
+
+        $this->auditLogger->record(
+            action: 'channel.created',
+            resourceType: DiscordChannel::class,
+            resourceId: (string) $channel->getKey(),
+            after: [
+                'channel_id' => $channel->channel_id,
+                'name' => $channel->name,
+                'channel_type' => $channel->channel_type,
+                'parent_id' => $channel->parent_id,
+            ],
+            actor: $actor,
+        );
+
+        return $channel;
+    }
+
+    /**
+     * Push channel metadata changes (name, parent category, topic) to Discord and persist locally.
+     *
+     * @param  array{name?: string, parent_id?: string|null, topic?: string|null}  $data
+     */
+    public function updateDiscordChannel(DiscordChannel $channel, array $data, ?User $actor = null): DiscordChannel
+    {
+        $channel->loadMissing('server');
+        $before = [
+            'name' => $channel->name,
+            'parent_id' => $channel->parent_id,
+            'topic' => $channel->topic,
+        ];
+
+        $updates = [
+            'name' => (string) ($data['name'] ?? $channel->name),
+            'parent_id' => array_key_exists('parent_id', $data) ? $data['parent_id'] : $channel->parent_id,
+            'topic' => array_key_exists('topic', $data) ? $data['topic'] : $channel->topic,
+        ];
+
+        if ($channel->is_active && $channel->server !== null) {
+            $result = $this->botClient->updateChannel($channel->server->guild_id, $channel->channel_id, $updates);
+            $updates['name'] = (string) ($result['name'] ?? $updates['name']);
+            $updates['parent_id'] = $result['parent_id'] ?? $updates['parent_id'];
+            $updates['topic'] = $result['topic'] ?? $updates['topic'];
+            $updates['position'] = (int) ($result['position'] ?? $channel->position);
+            $updates['synced_at'] = now()->utc();
+        }
+
+        $channel->forceFill($updates)->save();
+
+        $this->auditLogger->record(
+            action: 'channel.updated',
+            resourceType: DiscordChannel::class,
+            resourceId: (string) $channel->getKey(),
+            before: $before,
+            after: [
+                'name' => $channel->name,
+                'parent_id' => $channel->parent_id,
+                'topic' => $channel->topic,
+            ],
+            actor: $actor,
+        );
+
+        return $channel;
+    }
+
+    /**
+     * Delete channel on Discord (if still active) and remove the local mirror record.
+     */
+    public function deleteDiscordChannel(DiscordChannel $channel, ?User $actor = null): void
+    {
+        $channel->loadMissing('server');
+
+        if ($channel->is_active && $channel->server !== null) {
+            $this->botClient->deleteChannel(
+                guildId: $channel->server->guild_id,
+                channelId: $channel->channel_id,
+            );
+        }
+
+        $snapshot = [
+            'channel_id' => $channel->channel_id,
+            'name' => $channel->name,
+            'channel_type' => $channel->channel_type,
+        ];
+        $resourceId = (string) $channel->getKey();
+
+        $channel->delete();
+
+        $this->auditLogger->record(
+            action: 'channel.deleted',
+            resourceType: DiscordChannel::class,
+            resourceId: $resourceId,
+            before: $snapshot,
+            actor: $actor,
+        );
+    }
 }

@@ -95,9 +95,17 @@ class TicketService
         });
     }
 
-    public function assignTicket(Ticket $ticket, ?User $assignee, User $actor, ?string $notes = null): void
-    {
+    public function assignTicket(
+        Ticket $ticket,
+        ?User $assignee,
+        User $actor,
+        ?string $notes = null,
+        ?string $targetChannelId = null,
+    ): void {
         $previousAssigneeId = $ticket->assigned_to;
+        $previousChannelId = $ticket->discord_channel_id;
+        $previousThreadId = $ticket->discord_thread_id;
+
         $newStatus = match (true) {
             $ticket->status === TicketStatus::New && $assignee !== null => TicketStatus::Assigned,
             $ticket->status === TicketStatus::Assigned && $assignee === null => TicketStatus::New,
@@ -109,32 +117,45 @@ class TicketService
             'status' => $newStatus,
         ])->save();
 
-        TicketAssignment::query()->create([
-            'ticket_id' => $ticket->getKey(),
-            'assigned_from' => $previousAssigneeId,
-            'assigned_to' => $assignee?->getKey(),
-            'assigned_by' => $actor->getKey(),
-            'notes' => $notes,
-            'created_at' => now()->utc(),
-        ]);
+        $shouldRouteToChannel = filled($targetChannelId)
+            && ($targetChannelId !== $previousChannelId || blank($previousThreadId));
 
-        $handoffText = $assignee !== null
-            ? "【工单指派】由 {$actor->name} 指派给 {$assignee->name} 处理"
-            : "【工单指派】由 {$actor->name} 取消当前专员指派";
-        if (filled($notes)) {
-            $handoffText .= "\n交接说明：{$notes}";
-        }
+        if ($shouldRouteToChannel) {
+            $ticket->loadMissing('server');
+            if ($ticket->server !== null) {
+                $assigneeMention = $assignee !== null && filled($assignee->discord_user_id)
+                    ? "<@{$assignee->discord_user_id}>（{$assignee->name}）"
+                    : ($assignee?->name ?? '支援团队');
+                $partnerMention = filled($ticket->discord_user_id) ? "<@{$ticket->discord_user_id}> " : '';
 
-        TicketMessage::query()->create([
-            'ticket_id' => $ticket->getKey(),
-            'sender_type' => 'staff',
-            'sender_id' => (string) $actor->getKey(),
-            'sender_name' => $actor->name,
-            'message' => $handoffText,
-            'is_internal' => true,
-        ]);
+                try {
+                    $threadRes = $this->botClient->createTicketThread(
+                        guildId: $ticket->server->guild_id,
+                        channelId: (string) $targetChannelId,
+                        payload: [
+                            'thread_name' => "ticket-{$ticket->ticket_number}",
+                            'ticket_number' => $ticket->ticket_number,
+                            'subject' => $ticket->subject,
+                            'partner_discord_id' => $ticket->discord_user_id,
+                            'staff_discord_id' => $assignee?->discord_user_id,
+                            'previous_thread_id' => $previousThreadId,
+                            'welcome_text' => "📌 {$partnerMention}工单 **{$ticket->ticket_number}**（{$ticket->subject}）已分配至本频道，由专员 {$assigneeMention} 跟进处理。",
+                        ],
+                    );
 
-        if ($assignee !== null && filled($assignee->discord_user_id) && filled($ticket->discord_thread_id)) {
+                    $ticket->forceFill([
+                        'discord_channel_id' => (string) ($threadRes['channel_id'] ?? $targetChannelId),
+                        'discord_thread_id' => isset($threadRes['thread_id']) ? (string) $threadRes['thread_id'] : $previousThreadId,
+                    ])->save();
+                } catch (Throwable $exception) {
+                    Log::warning('Failed to create ticket thread in target Discord channel', [
+                        'ticket_id' => $ticket->getKey(),
+                        'target_channel_id' => $targetChannelId,
+                        'error' => $exception->getMessage(),
+                    ]);
+                }
+            }
+        } elseif ($assignee !== null && filled($assignee->discord_user_id) && filled($ticket->discord_thread_id)) {
             try {
                 $ticket->loadMissing('server');
                 if ($ticket->server !== null) {
@@ -154,12 +175,49 @@ class TicketService
             }
         }
 
+        TicketAssignment::query()->create([
+            'ticket_id' => $ticket->getKey(),
+            'assigned_from' => $previousAssigneeId,
+            'assigned_to' => $assignee?->getKey(),
+            'assigned_by' => $actor->getKey(),
+            'notes' => $notes,
+            'created_at' => now()->utc(),
+        ]);
+
+        $handoffText = $assignee !== null
+            ? "【工单指派】由 {$actor->name} 指派给 {$assignee->name} 处理"
+            : "【工单指派】由 {$actor->name} 取消当前专员指派";
+        if ($shouldRouteToChannel && $ticket->discord_channel_id === $targetChannelId) {
+            $handoffText .= "\n目标频道 ID：{$targetChannelId}";
+        }
+        if (filled($notes)) {
+            $handoffText .= "\n交接说明：{$notes}";
+        }
+
+        TicketMessage::query()->create([
+            'ticket_id' => $ticket->getKey(),
+            'sender_type' => 'staff',
+            'sender_id' => (string) $actor->getKey(),
+            'sender_name' => $actor->name,
+            'message' => $handoffText,
+            'is_internal' => true,
+        ]);
+
         $this->auditLogger->record(
             action: 'ticket.assigned',
             resourceType: Ticket::class,
             resourceId: (string) $ticket->getKey(),
-            before: ['assigned_to' => $previousAssigneeId],
-            after: ['assigned_to' => $assignee?->getKey(), 'notes' => $notes],
+            before: [
+                'assigned_to' => $previousAssigneeId,
+                'discord_channel_id' => $previousChannelId,
+                'discord_thread_id' => $previousThreadId,
+            ],
+            after: [
+                'assigned_to' => $assignee?->getKey(),
+                'discord_channel_id' => $ticket->discord_channel_id,
+                'discord_thread_id' => $ticket->discord_thread_id,
+                'notes' => $notes,
+            ],
             actor: $actor,
         );
     }

@@ -6,8 +6,10 @@ use App\Filament\Resources\DiscordChannels\DiscordChannelResource;
 use App\Models\DiscordChannel;
 use App\Models\User;
 use App\Services\Discord\DiscordSyncService;
+use Filament\Actions\DeleteAction;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
+use Illuminate\Database\Eloquent\Model;
 use Throwable;
 
 class EditDiscordChannel extends EditRecord
@@ -16,7 +18,19 @@ class EditDiscordChannel extends EditRecord
 
     protected function getHeaderActions(): array
     {
-        return [];
+        return [
+            DiscordChannelResource::configureDeleteAction(DeleteAction::make()),
+        ];
+    }
+
+    protected function handleRecordUpdate(Model $record, array $data): Model
+    {
+        /** @var DiscordChannel $channel */
+        $channel = $record;
+        /** @var User|null $actor */
+        $actor = auth()->user();
+
+        return app(DiscordSyncService::class)->updateDiscordChannel($channel, $data, $actor);
     }
 
     protected function afterSave(): void
@@ -25,6 +39,8 @@ class EditDiscordChannel extends EditRecord
         $record = $this->record;
 
         if (! $record->accessRules()->exists()) {
+            Notification::make()->title('频道信息已同步更新至 Discord')->success()->send();
+
             return;
         }
 
@@ -33,9 +49,9 @@ class EditDiscordChannel extends EditRecord
 
         try {
             app(DiscordSyncService::class)->syncChannelPermissions($record, $actor);
-            Notification::make()->title('频道权限规则已推送至 Discord')->success()->send();
+            Notification::make()->title('频道信息与权限规则已同步至 Discord')->success()->send();
         } catch (Throwable $exception) {
-            Notification::make()->title('规则已保存，但推送 Discord 失败')->body($exception->getMessage())->warning()->send();
+            Notification::make()->title('频道已保存，但权限规则推送 Discord 失败')->body($exception->getMessage())->warning()->send();
         }
     }
 }

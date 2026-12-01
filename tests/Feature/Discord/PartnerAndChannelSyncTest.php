@@ -5,6 +5,10 @@ namespace Tests\Feature\Discord;
 use App\Enums\ChannelAccessMode;
 use App\Enums\MemberStatus;
 use App\Enums\StaffRole;
+use App\Filament\Pages\WelcomeSettings;
+use App\Filament\Resources\DiscordChannels\Pages\CreateDiscordChannel;
+use App\Filament\Resources\DiscordChannels\Pages\EditDiscordChannel;
+use App\Filament\Resources\DiscordChannels\Pages\ListDiscordChannels;
 use App\Models\ChannelAccessRule;
 use App\Models\DiscordChannel;
 use App\Models\DiscordRole;
@@ -21,6 +25,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use Livewire\Livewire;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -261,6 +266,166 @@ class PartnerAndChannelSyncTest extends TestCase
 
         $this->actingAs($marketing)->get('/admin/discord-channels')->assertOk();
         $this->actingAs($marketing)->get('/admin/partners')->assertForbidden();
+    }
+
+    public function test_welcome_message_configuration_and_member_add_delivery(): void
+    {
+        $server = DiscordServer::query()->create([
+            'guild_id' => '1576899046084321351',
+            'name' => '本地测试',
+            'is_active' => true,
+        ]);
+
+        $channel = DiscordChannel::query()->create([
+            'server_id' => $server->getKey(),
+            'channel_id' => '1576899047753646202',
+            'name' => '常规',
+            'channel_type' => 'text',
+            'is_active' => true,
+        ]);
+
+        $admin = $this->createUserWithRole(StaffRole::Admin);
+
+        $this->actingAs($admin)->get('/admin/welcome-settings')->assertOk();
+
+        Livewire::actingAs($admin)
+            ->test(WelcomeSettings::class)
+            ->fillForm([
+                'welcome_enabled' => true,
+                'welcome_channel_id' => $channel->channel_id,
+                'welcome_message' => '欢迎 {user}（{username}）来到 {server}！',
+            ])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertDatabaseHas('discord_servers', [
+            'id' => $server->getKey(),
+            'welcome_enabled' => true,
+            'welcome_channel_id' => $channel->channel_id,
+        ]);
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'discord.welcome_config_updated',
+            'resource_id' => (string) $server->getKey(),
+        ]);
+
+        $this->postSigned('/api/internal/discord/member-sync', [
+            'guild_id' => $server->guild_id,
+            'guild_name' => $server->name,
+            'event_type' => 'member_add',
+            'members' => [
+                [
+                    'discord_user_id' => '99001122',
+                    'username' => 'new_partner',
+                    'role_ids' => [],
+                ],
+            ],
+        ])->assertOk()
+            ->assertJson([
+                'acknowledged' => true,
+                'welcome_delivery' => [
+                    'channel_id' => $channel->channel_id,
+                    'content' => '欢迎 <@99001122>（new_partner）来到 本地测试！',
+                ],
+            ]);
+
+        $this->postSigned('/api/internal/discord/member-sync', [
+            'guild_id' => $server->guild_id,
+            'guild_name' => $server->name,
+            'event_type' => 'member_update',
+            'members' => [
+                [
+                    'discord_user_id' => '99001122',
+                    'username' => 'new_partner',
+                    'role_ids' => [],
+                ],
+            ],
+        ])->assertOk()
+            ->assertJson([
+                'acknowledged' => true,
+                'welcome_delivery' => null,
+            ]);
+    }
+
+    public function test_admin_can_create_update_delete_and_prune_discord_channels_synced_with_bot(): void
+    {
+        $server = DiscordServer::query()->create([
+            'guild_id' => '1576899046084321351',
+            'name' => '本地测试',
+            'is_active' => true,
+        ]);
+
+        $staleChannel = DiscordChannel::query()->create([
+            'server_id' => $server->getKey(),
+            'channel_id' => '999000111222',
+            'name' => 'old-deleted-channel',
+            'channel_type' => 'text',
+            'is_active' => false,
+        ]);
+
+        $admin = $this->createUserWithRole(StaffRole::Admin);
+        $marketing = $this->createUserWithRole(StaffRole::Marketing);
+
+        $this->actingAs($marketing)->get('/admin/discord-channels/create')->assertForbidden();
+        $this->actingAs($admin)->get('/admin/discord-channels/create')->assertOk();
+
+        Http::fake([
+            'http://127.0.0.1:3100/actions/create-channel' => Http::response([
+                'channel_id' => '888777666555',
+                'parent_id' => null,
+                'name' => 'partner-announcements',
+                'channel_type' => 'text',
+                'topic' => '重要通知频道',
+                'position' => 5,
+            ], 201),
+            'http://127.0.0.1:3100/actions/update-channel' => Http::response([
+                'channel_id' => '888777666555',
+                'parent_id' => null,
+                'name' => 'partner-updates',
+                'channel_type' => 'text',
+                'topic' => '更新后的简介',
+                'position' => 5,
+            ], 200),
+            'http://127.0.0.1:3100/actions/delete-channel' => Http::response([
+                'deleted' => true,
+                'channel_id' => '888777666555',
+            ], 200),
+        ]);
+
+        Livewire::actingAs($admin)
+            ->test(CreateDiscordChannel::class)
+            ->fillForm([
+                'name' => 'partner-announcements',
+                'channel_type' => 'text',
+                'topic' => '重要通知频道',
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $created = DiscordChannel::query()->where('channel_id', '888777666555')->firstOrFail();
+        $this->assertSame('partner-announcements', $created->name);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'channel.created']);
+
+        Livewire::actingAs($admin)
+            ->test(EditDiscordChannel::class, ['record' => $created->getKey()])
+            ->fillForm([
+                'name' => 'partner-updates',
+                'topic' => '更新后的简介',
+            ])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertSame('partner-updates', $created->fresh()->name);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'channel.updated']);
+
+        Livewire::actingAs($admin)
+            ->test(ListDiscordChannels::class)
+            ->callAction('pruneInactive')
+            ->callTableAction('delete', $created);
+
+        $this->assertDatabaseMissing('discord_channels', ['id' => $staleChannel->getKey()]);
+        $this->assertDatabaseMissing('discord_channels', ['id' => $created->getKey()]);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'channel.deleted']);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'channel.pruned_inactive']);
     }
 
     /**

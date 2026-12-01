@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\DiscordChannels;
 
 use App\Enums\ChannelAccessMode;
+use App\Filament\Resources\DiscordChannels\Pages\CreateDiscordChannel;
 use App\Filament\Resources\DiscordChannels\Pages\EditDiscordChannel;
 use App\Filament\Resources\DiscordChannels\Pages\ListDiscordChannels;
 use App\Models\DiscordChannel;
@@ -11,9 +12,11 @@ use App\Models\User;
 use App\Services\Discord\DiscordSyncService;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
@@ -23,6 +26,7 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
+use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Throwable;
 use UnitEnum;
@@ -43,30 +47,57 @@ class DiscordChannelResource extends Resource
 
     protected static ?int $navigationSort = 1;
 
-    public static function canCreate(): bool
-    {
-        return false;
-    }
-
     public static function form(Schema $schema): Schema
     {
         return $schema
             ->components([
-                Section::make('频道信息')
-                    ->columns(3)
+                Section::make('频道信息（同步至 Discord 服务器）')
+                    ->columns(2)
                     ->schema([
                         TextInput::make('name')
                             ->label('频道名称')
-                            ->disabled(),
-                        TextInput::make('channel_id')
-                            ->label('频道 ID')
-                            ->disabled(),
-                        TextInput::make('channel_type')
+                            ->required()
+                            ->maxLength(100),
+                        Select::make('channel_type')
                             ->label('频道类型')
-                            ->disabled(),
+                            ->options([
+                                'text' => '文字频道 (Text)',
+                                'voice' => '语音频道 (Voice)',
+                                'announcement' => '公告频道 (Announcement)',
+                                'category' => '分类 (Category)',
+                                'forum' => '论坛频道 (Forum)',
+                            ])
+                            ->default('text')
+                            ->required()
+                            ->disabledOn('edit')
+                            ->dehydrated(fn (string $operation): bool => $operation === 'create')
+                            ->live(),
+                        Select::make('parent_id')
+                            ->label('所属分类（可选）')
+                            ->options(fn (): array => DiscordChannel::query()
+                                ->where('is_active', true)
+                                ->where('channel_type', 'category')
+                                ->orderBy('position')
+                                ->pluck('name', 'channel_id')
+                                ->all())
+                            ->searchable()
+                            ->nullable()
+                            ->visible(fn ($get): bool => $get('channel_type') !== 'category'),
+                        TextInput::make('channel_id')
+                            ->label('Discord Channel ID')
+                            ->disabled()
+                            ->dehydrated(false)
+                            ->visibleOn('edit'),
+                        Textarea::make('topic')
+                            ->label('频道简介 / 主题')
+                            ->rows(2)
+                            ->maxLength(1024)
+                            ->columnSpanFull()
+                            ->visible(fn ($get): bool => in_array($get('channel_type'), ['text', 'announcement', 'forum'], true)),
                     ]),
                 Section::make('合作伙伴等级访问矩阵')
                     ->description('配置各等级合作伙伴对该频道的访问权限，保存后将推送至 Discord 频道权限覆盖规则。')
+                    ->visibleOn('edit')
                     ->schema([
                         Repeater::make('accessRules')
                             ->label('等级权限规则')
@@ -116,6 +147,12 @@ class DiscordChannelResource extends Resource
                     ->sortable(),
             ])
             ->filters([
+                TernaryFilter::make('is_active')
+                    ->label('存在状态')
+                    ->placeholder('全部频道')
+                    ->trueLabel('仅现存频道')
+                    ->falseLabel('仅已失效频道')
+                    ->default(true),
                 SelectFilter::make('channel_type')
                     ->label('频道类型')
                     ->options([
@@ -142,7 +179,33 @@ class DiscordChannelResource extends Resource
                         }
                     }),
                 EditAction::make(),
+                static::configureDeleteAction(DeleteAction::make()),
             ]);
+    }
+
+    public static function configureDeleteAction(DeleteAction $action): DeleteAction
+    {
+        return $action
+            ->requiresConfirmation()
+            ->modalHeading('删除 Discord 频道')
+            ->modalDescription('将同步从 Discord 服务器删除该频道并移除后台记录（若该频道已在 Discord 失效，则仅清理本地记录）。')
+            ->using(function (DiscordChannel $record): bool {
+                /** @var User|null $actor */
+                $actor = auth()->user();
+                try {
+                    app(DiscordSyncService::class)->deleteDiscordChannel($record, $actor);
+
+                    return true;
+                } catch (Throwable $exception) {
+                    Notification::make()
+                        ->title('删除频道失败')
+                        ->body($exception->getMessage())
+                        ->danger()
+                        ->send();
+
+                    return false;
+                }
+            });
     }
 
     public static function getRelations(): array
@@ -154,6 +217,7 @@ class DiscordChannelResource extends Resource
     {
         return [
             'index' => ListDiscordChannels::route('/'),
+            'create' => CreateDiscordChannel::route('/create'),
             'edit' => EditDiscordChannel::route('/{record}/edit'),
         ];
     }

@@ -7,6 +7,7 @@ use App\Enums\StaffRole;
 use App\Enums\TicketStatus;
 use App\Filament\Resources\Tickets\Pages\ListTickets;
 use App\Filament\Resources\Tickets\Pages\ViewTicket;
+use App\Models\DiscordChannel;
 use App\Models\DiscordServer;
 use App\Models\KnowledgeBase;
 use App\Models\KnowledgeDocument;
@@ -415,6 +416,88 @@ class AiFaqAndTicketTest extends TestCase
 
         $this->assertSame($support->getKey(), $unassignedTicket->fresh()->assigned_to);
         $this->assertSame(TicketStatus::Assigned, $unassignedTicket->fresh()->status);
+    }
+
+    public function test_ticket_assignment_to_target_channel_creates_new_private_thread_and_updates_ticket(): void
+    {
+        $server = DiscordServer::query()->create([
+            'guild_id' => '1575351957583831103',
+            'name' => 'Vantage Partners',
+        ]);
+
+        DiscordChannel::query()->create([
+            'server_id' => $server->getKey(),
+            'channel_id' => '999001',
+            'name' => '一般工单',
+            'channel_type' => 'text',
+            'position' => 1,
+            'is_active' => true,
+        ]);
+
+        DiscordChannel::query()->create([
+            'server_id' => $server->getKey(),
+            'channel_id' => '999002',
+            'name' => '出金专员频道',
+            'channel_type' => 'text',
+            'position' => 2,
+            'is_active' => true,
+        ]);
+
+        $category = TicketCategory::query()->where('code', 'account')->firstOrFail();
+        $ticket = app(TicketService::class)->createTicket([
+            'server_id' => $server->getKey(),
+            'discord_user_id' => '7030',
+            'discord_channel_id' => '999001',
+            'discord_thread_id' => '777111',
+            'category_id' => $category->getKey(),
+            'subject' => '跨频道分配测试',
+            'description' => '需要转移到出金专员频道处理',
+        ]);
+
+        $admin = $this->createUserWithRole(StaffRole::Admin);
+        $support = $this->createUserWithRole(StaffRole::Support);
+        $support->forceFill(['discord_user_id' => '888099'])->save();
+
+        Http::fake([
+            'http://127.0.0.1:3100/actions/create-ticket-thread' => Http::response([
+                'thread_id' => '777999',
+                'channel_id' => '999002',
+                'discord_message_id' => '555999',
+            ], 200),
+        ]);
+
+        Livewire::actingAs($admin)
+            ->test(ViewTicket::class, ['record' => $ticket->getKey()])
+            ->callAction('assignStaff', data: [
+                'assigned_to' => $support->getKey(),
+                'target_channel_id' => '999002',
+                'notes' => '转交出金专员频道处理',
+            ])
+            ->assertSee($support->name)
+            ->assertSee('#出金专员频道');
+
+        Http::assertSent(fn ($request) => $request->url() === 'http://127.0.0.1:3100/actions/create-ticket-thread'
+            && $request['guild_id'] === '1575351957583831103'
+            && $request['channel_id'] === '999002'
+            && $request['partner_discord_id'] === '7030'
+            && $request['staff_discord_id'] === '888099'
+            && $request['previous_thread_id'] === '777111');
+
+        $fresh = $ticket->fresh();
+        $this->assertSame($support->getKey(), $fresh->assigned_to);
+        $this->assertSame('999002', $fresh->discord_channel_id);
+        $this->assertSame('777999', $fresh->discord_thread_id);
+        $this->assertSame(TicketStatus::Assigned, $fresh->status);
+
+        $this->assertDatabaseHas('ticket_messages', [
+            'ticket_id' => $ticket->getKey(),
+            'is_internal' => true,
+        ]);
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'ticket.assigned',
+            'resource_id' => (string) $ticket->getKey(),
+            'result' => 'success',
+        ]);
     }
 
     /**

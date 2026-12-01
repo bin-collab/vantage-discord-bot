@@ -19,7 +19,7 @@ class DiscordChannelPolicy
 
     public function create(User $user): bool
     {
-        return false;
+        return $user->hasPermission('channels.manage');
     }
 
     public function update(User $user, DiscordChannel $channel): bool
@@ -29,6 +29,6 @@ class DiscordChannelPolicy
 
     public function delete(User $user, DiscordChannel $channel): bool
     {
-        return false;
+        return $user->hasPermission('channels.manage');
     }
 }
