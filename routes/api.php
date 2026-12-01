@@ -27,6 +27,7 @@ Route::prefix('internal')
             Route::post('/ai/ask', [AiController::class, 'ask'])->name('internal.ai.ask');
             Route::post('/ai/feedback', [AiController::class, 'feedback'])->name('internal.ai.feedback');
             Route::post('/tickets', [TicketController::class, 'store'])->name('internal.tickets.store');
+            Route::post('/tickets/{ticket}/thread', [TicketController::class, 'attachThread'])->name('internal.tickets.attach-thread');
             Route::get('/tickets/mine', [TicketController::class, 'mine'])->name('internal.tickets.mine');
             Route::post('/webinars/{webinar}/register', [WebinarController::class, 'register'])->name('internal.webinars.register');
             Route::post('/webinars/checkin', [WebinarController::class, 'checkin'])->name('internal.webinars.checkin');

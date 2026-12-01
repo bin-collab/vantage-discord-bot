@@ -500,6 +500,91 @@ class AiFaqAndTicketTest extends TestCase
         ]);
     }
 
+    public function test_ticket_category_default_channel_and_assignee_auto_route_new_tickets(): void
+    {
+        $server = DiscordServer::query()->create([
+            'guild_id' => '1575351957583831103',
+            'name' => 'Vantage Partners',
+            'is_active' => true,
+        ]);
+
+        $support = $this->createUserWithRole(StaffRole::Support);
+        $support->forceFill(['discord_user_id' => '888099'])->save();
+
+        $category = TicketCategory::query()->where('code', 'account')->firstOrFail();
+        $category->forceFill([
+            'default_channel_id' => '999002',
+            'default_assignee_id' => $support->getKey(),
+        ])->save();
+
+        $response = $this->postSigned('/api/internal/tickets', [
+            'guild_id' => '1575351957583831103',
+            'channel_id' => '999001',
+            'discord_user_id' => '7030',
+            'username' => 'partner_test',
+            'category_code' => 'account',
+            'subject' => '默认路由测试工单',
+            'description' => '请帮我处理账户问题',
+        ])->assertCreated()
+            ->assertJson([
+                'acknowledged' => true,
+                'status' => TicketStatus::Assigned->value,
+                'target_channel_id' => '999002',
+                'staff_discord_id' => '888099',
+                'staff_name' => $support->name,
+            ]);
+
+        $ticketId = $response->json('ticket_id');
+        $ticket = Ticket::query()->findOrFail($ticketId);
+
+        $this->assertSame('999002', $ticket->discord_channel_id);
+        $this->assertSame($support->getKey(), $ticket->assigned_to);
+        $this->assertSame(TicketStatus::Assigned, $ticket->status);
+
+        $this->postSigned("/api/internal/tickets/{$ticket->getKey()}/thread", [
+            'channel_id' => '999002',
+            'thread_id' => '777888',
+        ])->assertOk()
+            ->assertJson([
+                'acknowledged' => true,
+                'discord_channel_id' => '999002',
+                'discord_thread_id' => '777888',
+            ]);
+
+        $this->assertSame('777888', $ticket->fresh()->discord_thread_id);
+        $this->assertDatabaseHas('ticket_assignments', [
+            'ticket_id' => $ticket->getKey(),
+            'assigned_to' => $support->getKey(),
+        ]);
+
+        // Prevent overwriting an already-attached ticket thread via internal attachThread endpoint.
+        $this->postSigned("/api/internal/tickets/{$ticket->getKey()}/thread", [
+            'channel_id' => '999002',
+            'thread_id' => '999999',
+        ])->assertStatus(409)
+            ->assertJson(['acknowledged' => false]);
+        $this->assertSame('777888', $ticket->fresh()->discord_thread_id);
+
+        // Compliance-only category must not auto-assign a default assignee lacking compliance.manage.
+        $category->forceFill(['is_compliance_only' => true])->save();
+        $complianceTicket = $this->postSigned('/api/internal/tickets', [
+            'guild_id' => '1575351957583831103',
+            'channel_id' => '999001',
+            'discord_user_id' => '7030',
+            'username' => 'partner_test',
+            'category_code' => 'account',
+            'subject' => '合规分类权限隔离测试',
+            'description' => '不应自动分配给无合规权限的客服',
+        ])->assertCreated()
+            ->assertJson([
+                'acknowledged' => true,
+                'status' => TicketStatus::New->value,
+                'staff_discord_id' => null,
+            ]);
+
+        $this->assertNull(Ticket::query()->findOrFail($complianceTicket->json('ticket_id'))->assigned_to);
+    }
+
     /**
      * @param  array<string, mixed>  $payload
      */

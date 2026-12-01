@@ -324,25 +324,10 @@ async function handleModerationForMessage(message) {
 }
 
 async function openTicketWithThread({ interaction, categoryCode, subject, description }) {
-    let thread = null;
-    if (interaction.channel && 'threads' in interaction.channel) {
-        try {
-            thread = await interaction.channel.threads.create({
-                name: `ticket-${interaction.user.username}`.slice(0, 90),
-                type: ChannelType.PrivateThread,
-                reason: `PCMS Ticket: ${subject}`,
-            });
-            await thread.members.add(interaction.user.id);
-        } catch (error) {
-            console.warn('[discord-bot] Private thread creation skipped:', error.message);
-            thread = null;
-        }
-    }
-
     const created = await api.createTicket({
         guild_id: interaction.guildId,
         channel_id: interaction.channelId,
-        thread_id: thread?.id || null,
+        thread_id: null,
         discord_user_id: interaction.user.id,
         username: interaction.user.username,
         category_code: categoryCode || 'general_support',
@@ -350,11 +335,51 @@ async function openTicketWithThread({ interaction, categoryCode, subject, descri
         description,
     });
 
+    const targetChannelId = created.target_channel_id || interaction.channelId;
+    let targetChannel = interaction.channel;
+    if (targetChannelId && targetChannelId !== interaction.channelId && interaction.guild) {
+        const fetched = await interaction.guild.channels.fetch(String(targetChannelId)).catch(() => null);
+        if (fetched && 'threads' in fetched) {
+            targetChannel = fetched;
+        }
+    }
+
+    let thread = null;
+    if (targetChannel && 'threads' in targetChannel) {
+        try {
+            thread = await targetChannel.threads.create({
+                name: `ticket-${created.ticket_number || interaction.user.username}`.slice(0, 90),
+                type: ChannelType.PrivateThread,
+                reason: `PCMS Ticket: ${subject}`,
+            });
+            await thread.members.add(interaction.user.id);
+            if (created.staff_discord_id) {
+                await thread.members.add(String(created.staff_discord_id)).catch(() => {});
+            }
+        } catch (error) {
+            console.warn('[discord-bot] Private thread creation skipped:', error.message);
+            thread = null;
+        }
+    }
+
     if (thread) {
         threadTracker.markTicketThread(thread.id);
+        await api.attachTicketThread(created.ticket_id, {
+            channel_id: targetChannel.id,
+            thread_id: thread.id,
+        }).catch((error) => {
+            console.warn('[discord-bot] Failed to attach ticket thread:', error.message);
+        });
+
+        const assigneeNotice = created.staff_discord_id
+            ? `\n📌 本工单已自动指派给专员 <@${created.staff_discord_id}>（${created.staff_name || '客服'}）跟进处理。`
+            : created.staff_name
+                ? `\n📌 本工单已自动指派给专员 ${created.staff_name} 跟进处理。`
+                : '';
+
         try {
             await thread.send(
-                `您好 <@${interaction.user.id}>，您的工单 **${created.ticket_number}**（${created.category}）已创建。\n后续专员回复与您的补充说明均可在此私密讨论串同步，**切勿在公开频道发布个人账户密码或敏感资金信息**。`,
+                `您好 <@${interaction.user.id}>，您的工单 **${created.ticket_number}**（${created.category}）已创建。\n后续专员回复与您的补充说明均可在此私密讨论串同步，**切勿在公开频道发布个人账户密码或敏感资金信息**。${assigneeNotice}`,
             );
         } catch (error) {
             console.warn('[discord-bot] Failed to send ticket welcome message:', error.message);

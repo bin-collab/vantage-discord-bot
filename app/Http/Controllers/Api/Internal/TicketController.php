@@ -46,7 +46,10 @@ class TicketController extends Controller
             'description' => $validated['description'],
             'source' => 'discord',
             'sender_name' => $validated['username'] ?? $validated['discord_user_id'],
+            'defer_discord_thread' => true,
         ]);
+
+        $ticket->loadMissing('assignee:id,name,discord_user_id');
 
         return response()->json([
             'acknowledged' => true,
@@ -54,7 +57,37 @@ class TicketController extends Controller
             'ticket_number' => $ticket->ticket_number,
             'category' => $category->name,
             'status' => $ticket->status->value,
+            'target_channel_id' => $ticket->discord_channel_id,
+            'staff_discord_id' => $ticket->assignee?->discord_user_id,
+            'staff_name' => $ticket->assignee?->name,
         ], 201);
+    }
+
+    public function attachThread(Request $request, Ticket $ticket): JsonResponse
+    {
+        $validated = $request->validate([
+            'channel_id' => ['nullable', 'string', 'max:32'],
+            'thread_id' => ['required', 'string', 'max:32'],
+        ]);
+
+        if (filled($ticket->discord_thread_id) && $ticket->discord_thread_id !== $validated['thread_id']) {
+            return response()->json([
+                'acknowledged' => false,
+                'message' => 'Ticket thread is already attached.',
+            ], 409);
+        }
+
+        $ticket->forceFill([
+            'discord_channel_id' => $validated['channel_id'] ?? $ticket->discord_channel_id,
+            'discord_thread_id' => $validated['thread_id'],
+        ])->save();
+
+        return response()->json([
+            'acknowledged' => true,
+            'ticket_id' => $ticket->getKey(),
+            'discord_channel_id' => $ticket->discord_channel_id,
+            'discord_thread_id' => $ticket->discord_thread_id,
+        ]);
     }
 
     public function replyFromThread(Request $request): JsonResponse

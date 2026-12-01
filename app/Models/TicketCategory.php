@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\TicketPriority;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class TicketCategory extends Model
@@ -18,6 +19,8 @@ class TicketCategory extends Model
         'default_priority',
         'is_compliance_only',
         'sla_first_response_minutes',
+        'default_channel_id',
+        'default_assignee_id',
         'is_active',
     ];
 
@@ -30,8 +33,25 @@ class TicketCategory extends Model
             'default_priority' => TicketPriority::class,
             'is_compliance_only' => 'boolean',
             'sla_first_response_minutes' => 'integer',
+            'default_channel_id' => 'string',
             'is_active' => 'boolean',
         ];
+    }
+
+    /**
+     * @return BelongsTo<DiscordChannel, $this>
+     */
+    public function defaultChannel(): BelongsTo
+    {
+        return $this->belongsTo(DiscordChannel::class, 'default_channel_id', 'channel_id');
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function defaultAssignee(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'default_assignee_id');
     }
 
     /**

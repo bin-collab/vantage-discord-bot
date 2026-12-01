@@ -111,6 +111,10 @@ export class LaravelInternalApiClient {
         return this.request('POST', '/api/internal/tickets', payload);
     }
 
+    attachTicketThread(ticketId, payload) {
+        return this.request('POST', `/api/internal/tickets/${encodeURIComponent(ticketId)}/thread`, payload);
+    }
+
     replyTicketFromThread(payload) {
         return this.request('POST', '/api/internal/tickets/reply', payload);
     }
