@@ -13,9 +13,39 @@ class DiscordBotClient
      */
     public function triggerSync(?string $guildId = null): array
     {
-        return $this->post('/actions/sync-now', [
+        $response = $this->post('/actions/sync-now', [
             'guild_id' => $guildId ?? config('discord.guild_id'),
+            'return_snapshot' => true,
         ]);
+
+        if (! is_array($response['structure'] ?? null)) {
+            return $response;
+        }
+
+        $syncService = app(DiscordSyncService::class);
+        $server = $syncService->ingestStructure($response['structure']);
+
+        $membersSynced = 0;
+        $members = is_array($response['members'] ?? null) ? $response['members'] : [];
+        if ($members !== []) {
+            foreach (array_chunk($members, 100) as $index => $batch) {
+                $res = $syncService->ingestMembers([
+                    'guild_id' => $server->guild_id,
+                    'guild_name' => $server->name,
+                    'event_type' => $index === 0 ? 'full_sync' : 'member_update',
+                    'members' => $batch,
+                ]);
+                $membersSynced += (int) ($res['synced'] ?? count($batch));
+            }
+        }
+
+        return [
+            'guild_id' => $server->guild_id,
+            'guild_name' => $server->name,
+            'channels_synced' => count($response['structure']['channels'] ?? []),
+            'roles_synced' => count($response['structure']['roles'] ?? []),
+            'members_synced' => $membersSynced,
+        ];
     }
 
     /**
@@ -39,17 +69,36 @@ class DiscordBotClient
 
     /**
      * @param  list<array{role_id: string, access_mode: string}>  $overwrites
+     * @param  list<string>  $managedRoleIds
      * @return array<string, mixed>
      */
     public function syncChannelPermissions(
         string $guildId,
         string $channelId,
         array $overwrites,
+        bool $restrictEveryone = false,
+        array $managedRoleIds = [],
     ): array {
         return $this->post('/actions/sync-channel-permissions', [
             'guild_id' => $guildId,
             'channel_id' => $channelId,
             'overwrites' => $overwrites,
+            'restrict_everyone' => $restrictEveryone,
+            'managed_role_ids' => array_values($managedRoleIds),
+        ]);
+    }
+
+    /**
+     * Ensure a Discord role exists on the guild (create if missing) and return its metadata.
+     *
+     * @return array<string, mixed>
+     */
+    public function ensureRole(string $guildId, string $name, int $color = 0): array
+    {
+        return $this->post('/actions/ensure-role', [
+            'guild_id' => $guildId,
+            'name' => $name,
+            'color' => $color,
         ]);
     }
 

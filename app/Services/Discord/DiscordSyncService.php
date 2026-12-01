@@ -10,6 +10,7 @@ use App\Models\DiscordRole;
 use App\Models\DiscordServer;
 use App\Models\LevelRoleMapping;
 use App\Models\Partner;
+use App\Models\PartnerLevel;
 use App\Models\User;
 use App\Services\Audit\AuditLogger;
 use Illuminate\Support\Carbon;
@@ -315,12 +316,101 @@ class DiscordSyncService
     /**
      * Push channel tier permission overwrites to Discord and record sync state.
      */
+    /**
+     * Ensure each given partner level has an active Discord role and primary mapping on the server,
+     * then sync Discord roles for normal partners in the newly mapped levels.
+     *
+     * @param  iterable<int, PartnerLevel>  $levels
+     * @return array{roles_provisioned: int, members_synced: int}
+     */
+    public function ensureLevelRoleMappingsForServer(DiscordServer $server, iterable $levels, ?User $actor = null): array
+    {
+        $existingMappings = LevelRoleMapping::query()
+            ->where('server_id', $server->getKey())
+            ->with('discordRole:id,role_id,is_active')
+            ->get()
+            ->groupBy('partner_level_id');
+
+        $provisionedLevelIds = [];
+
+        foreach ($levels as $level) {
+            $hasActiveMapping = $existingMappings
+                ->get($level->getKey(), collect())
+                ->contains(fn (LevelRoleMapping $mapping): bool => $mapping->discordRole !== null && $mapping->discordRole->is_active);
+
+            if ($hasActiveMapping) {
+                continue;
+            }
+
+            $roleRes = $this->botClient->ensureRole($server->guild_id, $level->name);
+            $discordRole = DiscordRole::query()->updateOrCreate(
+                ['role_id' => (string) $roleRes['role_id']],
+                [
+                    'server_id' => $server->getKey(),
+                    'name' => (string) ($roleRes['name'] ?? $level->name),
+                    'color' => (int) ($roleRes['color'] ?? 0),
+                    'position' => (int) ($roleRes['position'] ?? 0),
+                    'is_managed' => (bool) ($roleRes['is_managed'] ?? false),
+                    'is_active' => true,
+                    'synced_at' => now()->utc(),
+                ],
+            );
+
+            LevelRoleMapping::query()->updateOrCreate(
+                [
+                    'server_id' => $server->getKey(),
+                    'partner_level_id' => $level->getKey(),
+                    'discord_role_id' => $discordRole->getKey(),
+                ],
+                [
+                    'is_primary' => true,
+                ],
+            );
+
+            $provisionedLevelIds[] = $level->getKey();
+        }
+
+        $membersSynced = 0;
+        if ($provisionedLevelIds !== []) {
+            $partners = Partner::query()
+                ->where('server_id', $server->getKey())
+                ->whereIn('partner_level_id', $provisionedLevelIds)
+                ->where('member_status', MemberStatus::Active)
+                ->whereNotNull('discord_user_id')
+                ->get();
+
+            foreach ($partners as $partner) {
+                try {
+                    $this->syncPartnerRoles($partner, $actor);
+                    $membersSynced++;
+                } catch (Throwable) {
+                    // syncPartnerRoles already logs and records sync_error per partner.
+                }
+            }
+        }
+
+        return [
+            'roles_provisioned' => count($provisionedLevelIds),
+            'members_synced' => $membersSynced,
+        ];
+    }
+
+    /**
+     * Push channel access matrix overwrites to Discord and record sync status.
+     */
     public function syncChannelPermissions(DiscordChannel $channel, ?User $actor = null): void
     {
         $channel->loadMissing('server');
         $rules = ChannelAccessRule::query()
             ->where('discord_channel_id', $channel->getKey())
             ->get();
+
+        if ($rules->isNotEmpty() && $channel->server !== null) {
+            $ruleLevels = PartnerLevel::query()
+                ->whereIn('id', $rules->pluck('partner_level_id')->unique()->all())
+                ->get();
+            $this->ensureLevelRoleMappingsForServer($channel->server, $ruleLevels, $actor);
+        }
 
         $mappings = LevelRoleMapping::query()
             ->where('server_id', $channel->server_id)
@@ -346,11 +436,21 @@ class DiscordSyncService
             }
         }
 
+        $managedRoleIds = $mappings
+            ->flatten(1)
+            ->map(fn (LevelRoleMapping $mapping): ?string => $mapping->discordRole?->role_id)
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
         try {
             $this->botClient->syncChannelPermissions(
                 guildId: $channel->server->guild_id,
                 channelId: $channel->channel_id,
                 overwrites: $overwrites,
+                restrictEveryone: $overwrites !== [],
+                managedRoleIds: $managedRoleIds,
             );
 
             $now = now()->utc();
@@ -410,7 +510,7 @@ class DiscordSyncService
         $result = $this->botClient->createChannel($server->guild_id, [
             'name' => (string) $data['name'],
             'channel_type' => (string) ($data['channel_type'] ?? 'text'),
-            'parent_id' => $data['parent_id'] ?? null,
+            'parent_id' => filled($data['parent_id'] ?? null) ? (string) $data['parent_id'] : null,
             'topic' => $data['topic'] ?? null,
         ]);
 
@@ -458,9 +558,10 @@ class DiscordSyncService
             'topic' => $channel->topic,
         ];
 
+        $rawParentId = array_key_exists('parent_id', $data) ? $data['parent_id'] : $channel->parent_id;
         $updates = [
             'name' => (string) ($data['name'] ?? $channel->name),
-            'parent_id' => array_key_exists('parent_id', $data) ? $data['parent_id'] : $channel->parent_id,
+            'parent_id' => filled($rawParentId) ? (string) $rawParentId : null,
             'topic' => array_key_exists('topic', $data) ? $data['topic'] : $channel->topic,
         ];
 

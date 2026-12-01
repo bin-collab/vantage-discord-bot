@@ -152,15 +152,10 @@ async function resolveTargetGuild(requestedGuildId = null) {
     return client.guilds.cache.first() || null;
 }
 
-async function syncGuildStructureOnly(targetGuildId = null) {
-    const guild = await resolveTargetGuild(targetGuildId);
-    if (!guild) {
-        throw new Error('No Discord guild found for this bot.');
-    }
-
+async function buildGuildStructurePayload(guild) {
     const [channels, roles] = await Promise.all([guild.channels.fetch(), guild.roles.fetch()]);
 
-    const structurePayload = {
+    return {
         full_sync: true,
         guild: {
             guild_id: guild.id,
@@ -188,7 +183,27 @@ async function syncGuildStructureOnly(targetGuildId = null) {
                 is_managed: role.managed,
             })),
     };
+}
 
+async function fetchNonBotMembers(guild) {
+    if (!enablePrivileged) {
+        return [];
+    }
+
+    const fetchedMembers = await guild.members.fetch();
+
+    return [...fetchedMembers.values()]
+        .filter((member) => !member.user.bot)
+        .map(serializeMember);
+}
+
+async function syncGuildStructureOnly(targetGuildId = null) {
+    const guild = await resolveTargetGuild(targetGuildId);
+    if (!guild) {
+        throw new Error('No Discord guild found for this bot.');
+    }
+
+    const structurePayload = await buildGuildStructurePayload(guild);
     const structureResult = await api.syncStructure(structurePayload);
 
     return { guild, structureResult };
@@ -198,22 +213,16 @@ async function syncGuildAll(targetGuildId = null) {
     const { guild, structureResult } = await syncGuildStructureOnly(targetGuildId);
 
     let membersSynced = 0;
-    if (enablePrivileged) {
-        const fetchedMembers = await guild.members.fetch();
-        const nonBotMembers = [...fetchedMembers.values()]
-            .filter((member) => !member.user.bot)
-            .map(serializeMember);
-
-        for (let i = 0; i < nonBotMembers.length; i += 100) {
-            const batch = nonBotMembers.slice(i, i + 100);
-            const res = await api.syncMembers({
-                guild_id: guild.id,
-                guild_name: guild.name,
-                event_type: i === 0 ? 'full_sync' : 'member_update',
-                members: batch,
-            });
-            membersSynced += res.synced || batch.length;
-        }
+    const nonBotMembers = await fetchNonBotMembers(guild);
+    for (let i = 0; i < nonBotMembers.length; i += 100) {
+        const batch = nonBotMembers.slice(i, i + 100);
+        const res = await api.syncMembers({
+            guild_id: guild.id,
+            guild_name: guild.name,
+            event_type: i === 0 ? 'full_sync' : 'member_update',
+            members: batch,
+        });
+        membersSynced += res.synced || batch.length;
     }
 
     return {
@@ -955,6 +964,26 @@ const controlServer = http.createServer(async (req, res) => {
 
         try {
             if (req.url === '/actions/sync-now') {
+                if (body.return_snapshot) {
+                    const guild = await resolveTargetGuild(body.guild_id || null);
+                    if (!guild) {
+                        throw new Error('No Discord guild found for this bot.');
+                    }
+
+                    const [structure, members] = await Promise.all([
+                        buildGuildStructurePayload(guild),
+                        fetchNonBotMembers(guild),
+                    ]);
+
+                    sendJson(res, 200, {
+                        guild_id: guild.id,
+                        guild_name: guild.name,
+                        structure,
+                        members,
+                    });
+                    return;
+                }
+
                 const summary = await syncGuildAll(body.guild_id || null);
                 sendJson(res, 200, summary);
                 return;
@@ -1001,6 +1030,22 @@ const controlServer = http.createServer(async (req, res) => {
                 }
 
                 const overwrites = Array.isArray(body.overwrites) ? body.overwrites : [];
+                const managedRoleIds = Array.isArray(body.managed_role_ids) ? body.managed_role_ids.map(String) : [];
+                const keepRoleIds = new Set(overwrites.map((item) => String(item.role_id)));
+
+                for (const roleId of managedRoleIds) {
+                    if (!keepRoleIds.has(roleId) && channel.permissionOverwrites.cache.has(roleId)) {
+                        await channel.permissionOverwrites.delete(roleId, 'PCMS removed channel access rule');
+                    }
+                }
+
+                if (body.restrict_everyone) {
+                    await channel.permissionOverwrites.edit(guild.id, {
+                        ViewChannel: false,
+                        SendMessages: false,
+                    });
+                }
+
                 for (const item of overwrites) {
                     const roleId = String(item.role_id);
                     const mode = String(item.access_mode);
@@ -1026,6 +1071,43 @@ const controlServer = http.createServer(async (req, res) => {
                 sendJson(res, 200, {
                     channel_id: channel.id,
                     applied: overwrites.length,
+                    restricted_everyone: Boolean(body.restrict_everyone),
+                });
+                return;
+            }
+
+            if (req.url === '/actions/ensure-role') {
+                const guild = await resolveTargetGuild(body.guild_id);
+                if (!guild) throw new Error('Guild not found');
+
+                const targetName = String(body.name || '').trim().slice(0, 100);
+                if (!targetName) {
+                    sendJson(res, 422, { error: 'Role name is required.' });
+                    return;
+                }
+
+                const roles = await guild.roles.fetch();
+                let role = [...roles.values()].find(
+                    (item) => item.id !== guild.id && !item.managed && item.name.trim().toLowerCase() === targetName.toLowerCase(),
+                );
+                let created = false;
+
+                if (!role) {
+                    role = await guild.roles.create({
+                        name: targetName,
+                        color: Number(body.color) || 0,
+                        reason: 'PCMS auto-provision partner tier role',
+                    });
+                    created = true;
+                }
+
+                sendJson(res, created ? 201 : 200, {
+                    role_id: role.id,
+                    name: role.name,
+                    color: role.color,
+                    position: role.position,
+                    is_managed: Boolean(role.managed),
+                    created,
                 });
                 return;
             }
@@ -1042,7 +1124,13 @@ const controlServer = http.createServer(async (req, res) => {
                 };
 
                 if (channelType !== ChannelType.GuildCategory && body.parent_id) {
-                    createOptions.parent = String(body.parent_id);
+                    const parentId = String(body.parent_id);
+                    const parentChannel = await guild.channels.fetch(parentId).catch(() => null);
+                    if (!parentChannel || parentChannel.type !== ChannelType.GuildCategory) {
+                        sendJson(res, 422, { error: '所选分类在 Discord 服务器中不存在，请先点击“立即同步频道”刷新列表。' });
+                        return;
+                    }
+                    createOptions.parent = parentId;
                 }
 
                 if (
@@ -1076,7 +1164,17 @@ const controlServer = http.createServer(async (req, res) => {
                     editPayload.name = body.name.trim().slice(0, 100);
                 }
                 if (channel.type !== ChannelType.GuildCategory && 'parent_id' in body) {
-                    editPayload.parent = body.parent_id ? String(body.parent_id) : null;
+                    const nextParentId = body.parent_id ? String(body.parent_id) : null;
+                    if (nextParentId !== (channel.parentId || null)) {
+                        if (nextParentId) {
+                            const parentChannel = await guild.channels.fetch(nextParentId).catch(() => null);
+                            if (!parentChannel || parentChannel.type !== ChannelType.GuildCategory) {
+                                sendJson(res, 422, { error: '所选分类在 Discord 服务器中不存在，请先点击“立即同步频道”刷新列表。' });
+                                return;
+                            }
+                        }
+                        editPayload.parent = nextParentId;
+                    }
                 }
                 if (
                     'topic' in body &&

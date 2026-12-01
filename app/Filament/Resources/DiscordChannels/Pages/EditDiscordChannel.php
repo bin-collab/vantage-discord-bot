@@ -30,7 +30,19 @@ class EditDiscordChannel extends EditRecord
         /** @var User|null $actor */
         $actor = auth()->user();
 
-        return app(DiscordSyncService::class)->updateDiscordChannel($channel, $data, $actor);
+        try {
+            return app(DiscordSyncService::class)->updateDiscordChannel($channel, $data, $actor);
+        } catch (Throwable $exception) {
+            Notification::make()
+                ->title('更新 Discord 频道失败')
+                ->body($exception->getMessage())
+                ->danger()
+                ->send();
+
+            $this->halt();
+
+            return $channel;
+        }
     }
 
     protected function afterSave(): void

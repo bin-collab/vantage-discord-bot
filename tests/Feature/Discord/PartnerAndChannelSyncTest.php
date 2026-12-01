@@ -428,6 +428,98 @@ class PartnerAndChannelSyncTest extends TestCase
         $this->assertDatabaseHas('audit_logs', ['action' => 'channel.pruned_inactive']);
     }
 
+    public function test_sync_channel_permissions_auto_provisions_missing_tier_roles_syncs_partners_and_restricts_everyone(): void
+    {
+        $server = DiscordServer::query()->create([
+            'guild_id' => '1576899046084321351',
+            'name' => '本地测试',
+            'is_active' => true,
+        ]);
+
+        $goldLevel = PartnerLevel::query()->where('code', 'gold')->firstOrFail();
+
+        $channel = DiscordChannel::query()->create([
+            'server_id' => $server->getKey(),
+            'channel_id' => '1577167170708971570',
+            'name' => 'vip专用',
+            'channel_type' => 'text',
+            'is_active' => true,
+        ]);
+
+        $partner = Partner::query()->create([
+            'server_id' => $server->getKey(),
+            'discord_user_id' => '1576796042559758466',
+            'username' => 'shubing0699',
+            'partner_level_id' => $goldLevel->getKey(),
+            'member_status' => MemberStatus::Active,
+            'sync_status' => 'pending',
+        ]);
+
+        ChannelAccessRule::query()->create([
+            'discord_channel_id' => $channel->getKey(),
+            'partner_level_id' => $goldLevel->getKey(),
+            'access_mode' => ChannelAccessMode::Read,
+            'sync_status' => 'pending',
+        ]);
+
+        Http::fake([
+            'http://127.0.0.1:3100/actions/ensure-role' => Http::response([
+                'role_id' => '888111000111',
+                'name' => $goldLevel->name,
+                'color' => 0,
+                'position' => 2,
+                'is_managed' => false,
+                'created' => true,
+            ], 201),
+            'http://127.0.0.1:3100/actions/sync-member-roles' => Http::response([
+                'discord_user_id' => '1576796042559758466',
+                'role_ids' => ['888111000111'],
+            ], 200),
+            'http://127.0.0.1:3100/actions/sync-channel-permissions' => Http::response([
+                'channel_id' => '1577167170708971570',
+                'applied' => 1,
+                'restricted_everyone' => true,
+            ], 200),
+        ]);
+
+        app(DiscordSyncService::class)->syncChannelPermissions($channel);
+
+        Http::assertSent(fn ($request) => $request->url() === 'http://127.0.0.1:3100/actions/ensure-role'
+            && $request['name'] === $goldLevel->name);
+
+        Http::assertSent(fn ($request) => $request->url() === 'http://127.0.0.1:3100/actions/sync-member-roles'
+            && $request['discord_user_id'] === '1576796042559758466'
+            && $request['add_role_ids'] === ['888111000111']);
+
+        Http::assertSent(fn ($request) => $request->url() === 'http://127.0.0.1:3100/actions/sync-channel-permissions'
+            && $request['channel_id'] === '1577167170708971570'
+            && $request['restrict_everyone'] === true
+            && $request['overwrites'] === [[
+                'role_id' => '888111000111',
+                'access_mode' => 'read',
+            ]]);
+
+        $this->assertDatabaseHas('discord_roles', [
+            'server_id' => $server->getKey(),
+            'role_id' => '888111000111',
+            'name' => $goldLevel->name,
+        ]);
+        $this->assertDatabaseHas('level_role_mappings', [
+            'server_id' => $server->getKey(),
+            'partner_level_id' => $goldLevel->getKey(),
+            'is_primary' => true,
+        ]);
+        $this->assertSame('synced', $partner->fresh()->sync_status);
+
+        ChannelAccessRule::query()->where('discord_channel_id', $channel->getKey())->delete();
+        app(DiscordSyncService::class)->syncChannelPermissions($channel);
+
+        Http::assertSent(fn ($request) => $request->url() === 'http://127.0.0.1:3100/actions/sync-channel-permissions'
+            && $request['channel_id'] === '1577167170708971570'
+            && $request['overwrites'] === []
+            && $request['managed_role_ids'] === ['888111000111']);
+    }
+
     /**
      * @param  array<string, mixed>  $payload
      */

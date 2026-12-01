@@ -3,10 +3,13 @@
 namespace App\Filament\Resources\DiscordChannels\Pages;
 
 use App\Filament\Resources\DiscordChannels\DiscordChannelResource;
+use App\Models\DiscordChannel;
 use App\Models\User;
 use App\Services\Discord\DiscordSyncService;
+use Filament\Notifications\Notification;
 use Filament\Resources\Pages\CreateRecord;
 use Illuminate\Database\Eloquent\Model;
+use Throwable;
 
 class CreateDiscordChannel extends CreateRecord
 {
@@ -17,6 +20,18 @@ class CreateDiscordChannel extends CreateRecord
         /** @var User|null $actor */
         $actor = auth()->user();
 
-        return app(DiscordSyncService::class)->createDiscordChannel($data, $actor);
+        try {
+            return app(DiscordSyncService::class)->createDiscordChannel($data, $actor);
+        } catch (Throwable $exception) {
+            Notification::make()
+                ->title('创建 Discord 频道失败')
+                ->body($exception->getMessage())
+                ->danger()
+                ->send();
+
+            $this->halt();
+
+            return new DiscordChannel;
+        }
     }
 }

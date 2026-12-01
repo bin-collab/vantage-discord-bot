@@ -7,6 +7,7 @@ use App\Filament\Resources\DiscordChannels\Pages\CreateDiscordChannel;
 use App\Filament\Resources\DiscordChannels\Pages\EditDiscordChannel;
 use App\Filament\Resources\DiscordChannels\Pages\ListDiscordChannels;
 use App\Models\DiscordChannel;
+use App\Models\DiscordServer;
 use App\Models\PartnerLevel;
 use App\Models\User;
 use App\Services\Discord\DiscordSyncService;
@@ -74,12 +75,17 @@ class DiscordChannelResource extends Resource
                             ->live(),
                         Select::make('parent_id')
                             ->label('所属分类（可选）')
-                            ->options(fn (): array => DiscordChannel::query()
-                                ->where('is_active', true)
-                                ->where('channel_type', 'category')
-                                ->orderBy('position')
-                                ->pluck('name', 'channel_id')
-                                ->all())
+                            ->options(function (?DiscordChannel $record): array {
+                                $serverId = $record?->server_id ?? DiscordServer::query()->where('is_active', true)->value('id');
+
+                                return DiscordChannel::query()
+                                    ->when($serverId !== null, fn ($query) => $query->where('server_id', $serverId))
+                                    ->where('is_active', true)
+                                    ->where('channel_type', 'category')
+                                    ->orderBy('position')
+                                    ->pluck('name', 'channel_id')
+                                    ->all();
+                            })
                             ->searchable()
                             ->nullable()
                             ->visible(fn ($get): bool => $get('channel_type') !== 'category'),
