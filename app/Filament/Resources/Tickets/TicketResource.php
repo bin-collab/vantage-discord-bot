@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Tickets;
 
+use App\Enums\StaffRole;
 use App\Enums\TicketPriority;
 use App\Enums\TicketStatus;
 use App\Filament\Resources\Tickets\Pages\CreateTicket;
@@ -57,6 +58,32 @@ class TicketResource extends Resource
         }
 
         return $query;
+    }
+
+    /**
+     * Build selectable staff options for ticket assignment, excluding Owner users.
+     *
+     * @return array<int, string>
+     */
+    public static function assignableStaffOptions(bool $isComplianceOnly): array
+    {
+        $requiredPermission = $isComplianceOnly
+            ? 'compliance.manage'
+            : 'tickets.manage';
+
+        return User::query()
+            ->where('is_active', true)
+            ->whereDoesntHave('roles', fn (Builder $query): Builder => $query->where('slug', StaffRole::Owner->value))
+            ->with('roles.permissions:id,slug')
+            ->orderBy('name')
+            ->get()
+            ->filter(fn (User $user): bool => $user->hasPermission($requiredPermission))
+            ->mapWithKeys(fn (User $user): array => [
+                $user->getKey() => filled($user->discord_user_id)
+                    ? "{$user->name}（已绑定 Discord）"
+                    : "{$user->name}（仅后台）",
+            ])
+            ->all();
     }
 
     public static function form(Schema $schema): Schema

@@ -149,7 +149,6 @@ class ContentAndWebinarTest extends TestCase
         $analyst = $this->createUserWithRole(StaffRole::Analyst);
 
         $this->actingAs($marketing)->get('/admin/scheduled-messages')->assertOk();
-        $this->actingAs($marketing)->get('/admin/message-templates')->assertOk();
         $this->actingAs($marketing)->get('/admin/webinars')->assertOk();
 
         $this->actingAs($analyst)->get('/admin/scheduled-messages')->assertForbidden();

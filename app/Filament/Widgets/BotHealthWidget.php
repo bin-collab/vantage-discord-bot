@@ -3,6 +3,7 @@
 namespace App\Filament\Widgets;
 
 use App\Enums\StaffRole;
+use App\Filament\Resources\AuditLogs\AuditLogResource;
 use App\Models\AuditLog;
 use App\Models\User;
 use Filament\Widgets\StatsOverviewWidget;
@@ -65,11 +66,16 @@ class BotHealthWidget extends StatsOverviewWidget
                 ->description($description)
                 ->color($isOnline ? 'success' : 'danger'),
             Stat::make('活跃后台员工数', (string) $activeStaffCount)
-                ->description("其中 {$discordBoundCount} 名已绑定 Discord ID（支持在工单线程直接回复）")
+                ->description("其中 {$discordBoundCount} 名已绑定 Discord ID")
                 ->color('primary'),
             Stat::make('近 24 小时异常审计', (string) $failedAuditCount)
                 ->description('登录失败、未授权接口或 Bot 错误告警')
-                ->color($failedAuditCount > 0 ? 'danger' : 'success'),
+                ->color($failedAuditCount > 0 ? 'danger' : 'success')
+                ->url(
+                    auth()->user()?->can('viewAny', AuditLog::class)
+                        ? AuditLogResource::getUrl('index', ['tableFilters' => ['result' => ['value' => 'failure']]])
+                        : null,
+                ),
         ];
     }
 }

@@ -95,22 +95,8 @@ class ViewTicket extends ViewRecord
                             /** @var Ticket $ticket */
                             $ticket = $this->record;
                             $ticket->loadMissing('category:id,is_compliance_only');
-                            $requiredPermission = $ticket->category?->is_compliance_only
-                                ? 'compliance.manage'
-                                : 'tickets.manage';
 
-                            return User::query()
-                                ->where('is_active', true)
-                                ->with('roles.permissions:id,slug')
-                                ->orderBy('name')
-                                ->get()
-                                ->filter(fn (User $user): bool => $user->hasPermission($requiredPermission))
-                                ->mapWithKeys(fn (User $user): array => [
-                                    $user->getKey() => filled($user->discord_user_id)
-                                        ? "{$user->name}（已绑定 Discord）"
-                                        : "{$user->name}（仅后台）",
-                                ])
-                                ->all();
+                            return TicketResource::assignableStaffOptions((bool) $ticket->category?->is_compliance_only);
                         })
                         ->searchable()
                         ->nullable(),

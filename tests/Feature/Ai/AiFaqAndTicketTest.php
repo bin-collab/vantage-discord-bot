@@ -7,6 +7,7 @@ use App\Enums\StaffRole;
 use App\Enums\TicketStatus;
 use App\Filament\Resources\Tickets\Pages\ListTickets;
 use App\Filament\Resources\Tickets\Pages\ViewTicket;
+use App\Filament\Resources\Tickets\TicketResource;
 use App\Models\DiscordChannel;
 use App\Models\DiscordServer;
 use App\Models\KnowledgeBase;
@@ -369,9 +370,15 @@ class AiFaqAndTicketTest extends TestCase
             'description' => '需要专员跟进',
         ]);
 
+        $owner = $this->createUserWithRole(StaffRole::Owner);
         $admin = $this->createUserWithRole(StaffRole::Admin);
         $support = $this->createUserWithRole(StaffRole::Support);
         $support->forceFill(['discord_user_id' => '888099'])->save();
+
+        $assignableOptions = TicketResource::assignableStaffOptions(false);
+        $this->assertArrayNotHasKey($owner->getKey(), $assignableOptions);
+        $this->assertArrayHasKey($admin->getKey(), $assignableOptions);
+        $this->assertArrayHasKey($support->getKey(), $assignableOptions);
 
         Http::fake([
             'http://127.0.0.1:3100/actions/send-message' => Http::response(['discord_message_id' => '555666'], 200),
@@ -454,9 +461,15 @@ class AiFaqAndTicketTest extends TestCase
             'description' => '需要转移到出金专员频道处理',
         ]);
 
+        $owner = $this->createUserWithRole(StaffRole::Owner);
         $admin = $this->createUserWithRole(StaffRole::Admin);
         $support = $this->createUserWithRole(StaffRole::Support);
         $support->forceFill(['discord_user_id' => '888099'])->save();
+
+        $assignableOptions = TicketResource::assignableStaffOptions(false);
+        $this->assertArrayNotHasKey($owner->getKey(), $assignableOptions);
+        $this->assertArrayHasKey($admin->getKey(), $assignableOptions);
+        $this->assertArrayHasKey($support->getKey(), $assignableOptions);
 
         Http::fake([
             'http://127.0.0.1:3100/actions/create-ticket-thread' => Http::response([

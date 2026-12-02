@@ -6,6 +6,7 @@ use App\Enums\TicketPriority;
 use App\Filament\Resources\TicketCategories\Pages\CreateTicketCategory;
 use App\Filament\Resources\TicketCategories\Pages\EditTicketCategory;
 use App\Filament\Resources\TicketCategories\Pages\ListTicketCategories;
+use App\Filament\Resources\Tickets\TicketResource;
 use App\Models\DiscordChannel;
 use App\Models\DiscordServer;
 use App\Models\TicketCategory;
@@ -90,24 +91,7 @@ class TicketCategoryResource extends Resource
                         Select::make('default_assignee_id')
                             ->label('默认分配专员（可选）')
                             ->helperText('新工单创建时将自动指派给该专员，并在 Discord 私有线程中拉入并 @ 通知。')
-                            ->options(function ($get): array {
-                                $requiredPermission = (bool) $get('is_compliance_only')
-                                    ? 'compliance.manage'
-                                    : 'tickets.manage';
-
-                                return User::query()
-                                    ->where('is_active', true)
-                                    ->with('roles.permissions:id,slug')
-                                    ->orderBy('name')
-                                    ->get()
-                                    ->filter(fn (User $user): bool => $user->hasPermission($requiredPermission))
-                                    ->mapWithKeys(fn (User $user): array => [
-                                        $user->getKey() => filled($user->discord_user_id)
-                                            ? "{$user->name}（已绑定 Discord）"
-                                            : "{$user->name}（仅后台）",
-                                    ])
-                                    ->all();
-                            })
+                            ->options(fn ($get): array => TicketResource::assignableStaffOptions((bool) $get('is_compliance_only')))
                             ->searchable()
                             ->nullable(),
                         Toggle::make('is_compliance_only')
