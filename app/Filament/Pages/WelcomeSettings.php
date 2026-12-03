@@ -66,6 +66,7 @@ class WelcomeSettings extends Page
 
         $this->form->fill([
             'welcome_enabled' => $server?->welcome_enabled ?? false,
+            'welcome_delivery_mode' => $server?->welcome_delivery_mode ?? 'channel',
             'welcome_channel_id' => $server?->welcome_channel_id,
             'welcome_message' => $server?->welcome_message ?? "欢迎 {user} 加入 **{server}** 合作伙伴社群！🎉\n您可以直接使用 `/faq` 向 AI 助理咨询运营规则，或使用 `/ticket` 联系专属支持专员。",
         ]);
@@ -77,10 +78,21 @@ class WelcomeSettings extends Page
             ->statePath('data')
             ->components([
                 Section::make('Discord 新成员入群自动欢迎')
-                    ->description('当新成员首次加入 Discord 服务器时，Bot 将自动向指定频道发送欢迎语。')
+                    ->description('当新成员首次加入 Discord 服务器时，Bot 将按所选方式自动发送欢迎语。')
                     ->schema([
                         Toggle::make('welcome_enabled')
                             ->label('启用新成员入群欢迎消息')
+                            ->disabled(fn (): bool => ! $this->canEdit())
+                            ->live(),
+                        Select::make('welcome_delivery_mode')
+                            ->label('发送方式')
+                            ->options([
+                                'channel' => '公开频道发送（所有人可见）',
+                                'dm' => '私信 DM 新成员（仅本人可见）',
+                                'dm_or_channel' => '优先私信 DM（若对方关闭私信则回退到频道）',
+                            ])
+                            ->default('channel')
+                            ->required()
                             ->disabled(fn (): bool => ! $this->canEdit())
                             ->live(),
                         Select::make('welcome_channel_id')
@@ -100,7 +112,8 @@ class WelcomeSettings extends Page
                             })
                             ->searchable()
                             ->disabled(fn (): bool => ! $this->canEdit())
-                            ->required(fn ($get): bool => (bool) $get('welcome_enabled')),
+                            ->visible(fn ($get): bool => ($get('welcome_delivery_mode') ?? 'channel') !== 'dm')
+                            ->required(fn ($get): bool => (bool) $get('welcome_enabled') && ($get('welcome_delivery_mode') ?? 'channel') !== 'dm'),
                         Textarea::make('welcome_message')
                             ->label('欢迎语模板')
                             ->rows(5)
@@ -127,12 +140,15 @@ class WelcomeSettings extends Page
 
         $before = [
             'welcome_enabled' => $server->welcome_enabled,
+            'welcome_delivery_mode' => $server->welcome_delivery_mode,
             'welcome_channel_id' => $server->welcome_channel_id,
         ];
 
+        $deliveryMode = (string) ($data['welcome_delivery_mode'] ?? 'channel');
         $server->update([
             'welcome_enabled' => (bool) ($data['welcome_enabled'] ?? false),
-            'welcome_channel_id' => $data['welcome_channel_id'] ?? null,
+            'welcome_delivery_mode' => $deliveryMode,
+            'welcome_channel_id' => $deliveryMode === 'dm' ? null : ($data['welcome_channel_id'] ?? null),
             'welcome_message' => $data['welcome_message'] ?? null,
         ]);
 
@@ -143,6 +159,7 @@ class WelcomeSettings extends Page
             before: $before,
             after: [
                 'welcome_enabled' => $server->welcome_enabled,
+                'welcome_delivery_mode' => $server->welcome_delivery_mode,
                 'welcome_channel_id' => $server->welcome_channel_id,
             ],
         );
@@ -164,12 +181,15 @@ class WelcomeSettings extends Page
 
                     $server = DiscordServer::query()->where('is_active', true)->first();
 
-                    return $server !== null && $server->welcome_enabled && filled($server->welcome_channel_id);
+                    return $server !== null && $server->welcome_enabled && (
+                        filled($server->welcome_channel_id)
+                        || filled(auth()->user()?->discord_user_id)
+                    );
                 })
                 ->action(function (): void {
                     $server = DiscordServer::query()->where('is_active', true)->first();
-                    if ($server === null || blank($server->welcome_channel_id)) {
-                        Notification::make()->title('请先配置并启用欢迎消息频道')->warning()->send();
+                    if ($server === null) {
+                        Notification::make()->title('请先配置并启用欢迎消息')->warning()->send();
 
                         return;
                     }
@@ -182,13 +202,32 @@ class WelcomeSettings extends Page
                         $content = str_replace('<@0>', "**@{$actor->name}**", $content);
                     }
 
+                    $mode = (string) ($server->welcome_delivery_mode ?: 'channel');
+
                     try {
+                        if ($mode !== 'channel' && filled($actor->discord_user_id)) {
+                            app(DiscordBotClient::class)->sendDirectMessage(
+                                guildId: $server->guild_id,
+                                discordUserId: (string) $actor->discord_user_id,
+                                content: $content,
+                            );
+                            Notification::make()->title('测试欢迎消息已私信发送至您的 Discord')->success()->send();
+
+                            return;
+                        }
+
+                        if (blank($server->welcome_channel_id)) {
+                            Notification::make()->title('请先在当前账号绑定 Discord ID，或配置备用欢迎频道')->warning()->send();
+
+                            return;
+                        }
+
                         app(DiscordBotClient::class)->sendChannelMessage(
                             guildId: $server->guild_id,
                             channelId: (string) $server->welcome_channel_id,
                             content: $content,
                         );
-                        Notification::make()->title('测试欢迎消息已发送至 Discord')->success()->send();
+                        Notification::make()->title('测试欢迎消息已发送至 Discord 频道')->success()->send();
                     } catch (Throwable $exception) {
                         Notification::make()
                             ->title('发送测试欢迎消息失败')

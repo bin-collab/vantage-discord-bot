@@ -55,7 +55,7 @@ class ModerationEventResource extends Resource
                     ->columns(3)
                     ->schema([
                         TextEntry::make('created_at')
-                            ->label('触发时间 (UTC)')
+                            ->label('触发时间')
                             ->dateTime('Y-m-d H:i:s'),
                         TextEntry::make('username')
                             ->label('触发成员'),

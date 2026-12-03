@@ -38,7 +38,7 @@ class DailyAnalyticResource extends Resource
             ->defaultSort('metric_date', 'desc')
             ->columns([
                 TextColumn::make('metric_date')
-                    ->label('日期 (UTC)')
+                    ->label('日期')
                     ->date('Y-m-d')
                     ->sortable(),
                 TextColumn::make('dau')

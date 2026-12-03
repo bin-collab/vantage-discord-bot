@@ -93,7 +93,7 @@ class AuditLogResource extends Resource
                     ->columns(3)
                     ->schema([
                         TextEntry::make('created_at')
-                            ->label('时间 (UTC)')
+                            ->label('时间')
                             ->dateTime('Y-m-d H:i:s'),
                         TextEntry::make('actor_type')
                             ->label('操作者类型')
@@ -138,7 +138,7 @@ class AuditLogResource extends Resource
             ->defaultSort('id', 'desc')
             ->columns([
                 TextColumn::make('created_at')
-                    ->label('时间 (UTC)')
+                    ->label('时间')
                     ->dateTime('Y-m-d H:i:s')
                     ->sortable(),
                 TextColumn::make('actor_type')

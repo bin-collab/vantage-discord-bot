@@ -17,6 +17,7 @@ class DiscordServer extends Model
         'member_count',
         'compliance_channel_id',
         'welcome_enabled',
+        'welcome_delivery_mode',
         'welcome_channel_id',
         'welcome_message',
         'is_active',

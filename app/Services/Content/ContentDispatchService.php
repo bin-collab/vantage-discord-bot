@@ -49,6 +49,16 @@ class ContentDispatchService
 
             $guildId = $channel->server?->guild_id ?? $message->server?->guild_id ?? (string) config('discord.guild_id');
 
+            $embed = is_array($message->embed_json) ? $message->embed_json : null;
+            if ($embed !== null) {
+                $hasEmbedContent = filled($embed['title'] ?? null)
+                    || filled($embed['description'] ?? null)
+                    || (is_array($embed['fields'] ?? null) && $embed['fields'] !== []);
+                if (! $hasEmbedContent) {
+                    $embed = null;
+                }
+            }
+
             try {
                 $result = $this->botClient->sendChannelMessage(
                     guildId: $guildId,
@@ -56,7 +66,7 @@ class ContentDispatchService
                     content: $message->content,
                     pin: $message->should_pin,
                     unpinPrevious: $message->unpin_previous,
-                    embed: $message->embed_json,
+                    embed: $embed,
                 );
 
                 $target->forceFill([

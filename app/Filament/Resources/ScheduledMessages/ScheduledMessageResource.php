@@ -78,9 +78,9 @@ class ScheduledMessageResource extends Resource
                             ->preload()
                             ->required(),
                         DateTimePicker::make('scheduled_at')
-                            ->label('定时发布时间 (UTC)')
+                            ->label('定时发布时间')
                             ->seconds(false)
-                            ->default(now()->utc()->addMinutes(5)),
+                            ->default(now()->addMinutes(5)),
                         Toggle::make('should_pin')
                             ->label('发布后自动置顶 (Pin)')
                             ->default(false),
@@ -122,7 +122,7 @@ class ScheduledMessageResource extends Resource
                     ->label('目标频道')
                     ->badge(),
                 TextColumn::make('scheduled_at')
-                    ->label('排程时间 (UTC)')
+                    ->label('排程时间')
                     ->dateTime('Y-m-d H:i')
                     ->sortable(),
                 IconColumn::make('should_pin')

@@ -590,14 +590,30 @@ client.on(Events.GuildMemberAdd, async (member) => {
             members: [serializeMember(member)],
         });
 
-        if (res?.welcome_delivery?.channel_id && res?.welcome_delivery?.content) {
-            try {
-                const welcomeChannel = await member.guild.channels.fetch(String(res.welcome_delivery.channel_id));
-                if (welcomeChannel && 'send' in welcomeChannel) {
-                    await welcomeChannel.send({ content: String(res.welcome_delivery.content) });
+        if (res?.welcome_delivery?.content) {
+            const delivery = res.welcome_delivery;
+            const mode = delivery.mode || 'channel';
+            const content = String(delivery.content);
+            let sentByDm = false;
+
+            if (mode === 'dm' || mode === 'dm_or_channel') {
+                try {
+                    await member.send({ content });
+                    sentByDm = true;
+                } catch (dmErr) {
+                    console.warn('[discord-bot] Failed to send welcome DM:', dmErr.message);
                 }
-            } catch (welcomeErr) {
-                console.error('[discord-bot] Failed to send welcome message:', welcomeErr.message);
+            }
+
+            if (!sentByDm && (mode === 'channel' || mode === 'dm_or_channel') && delivery.channel_id) {
+                try {
+                    const welcomeChannel = await member.guild.channels.fetch(String(delivery.channel_id));
+                    if (welcomeChannel && 'send' in welcomeChannel) {
+                        await welcomeChannel.send({ content });
+                    }
+                } catch (welcomeErr) {
+                    console.error('[discord-bot] Failed to send welcome message:', welcomeErr.message);
+                }
             }
         }
     } catch (error) {
@@ -1267,6 +1283,16 @@ const controlServer = http.createServer(async (req, res) => {
                 return;
             }
 
+            if (req.url === '/actions/send-dm') {
+                const guild = await resolveTargetGuild(body.guild_id);
+                if (!guild) throw new Error('Guild not found');
+
+                const member = await guild.members.fetch(String(body.discord_user_id));
+                const sent = await member.send({ content: String(body.content || '') });
+                sendJson(res, 200, { discord_message_id: sent.id, delivered_via: 'dm' });
+                return;
+            }
+
             if (req.url === '/actions/send-message') {
                 const guild = await resolveTargetGuild(body.guild_id);
                 if (!guild) throw new Error('Guild not found');
@@ -1293,19 +1319,27 @@ const controlServer = http.createServer(async (req, res) => {
                 let builtEmbed = null;
                 if (body.embed && typeof body.embed === 'object') {
                     const embedData = body.embed;
-                    builtEmbed = new EmbedBuilder();
-                    if (embedData.title) builtEmbed.setTitle(String(embedData.title));
-                    if (embedData.description) builtEmbed.setDescription(String(embedData.description));
-                    if (embedData.url) builtEmbed.setURL(String(embedData.url));
-                    if (typeof embedData.color === 'number') builtEmbed.setColor(embedData.color);
-                    if (Array.isArray(embedData.fields) && embedData.fields.length > 0) {
-                        builtEmbed.addFields(
-                            embedData.fields.map((f) => ({
-                                name: String(f.name || '-'),
-                                value: String(f.value || '-'),
-                                inline: Boolean(f.inline),
-                            })),
-                        );
+                    const hasEmbedContent = Boolean(
+                        (typeof embedData.title === 'string' && embedData.title.trim()) ||
+                        (typeof embedData.description === 'string' && embedData.description.trim()) ||
+                        (Array.isArray(embedData.fields) && embedData.fields.length > 0),
+                    );
+
+                    if (hasEmbedContent) {
+                        builtEmbed = new EmbedBuilder();
+                        if (embedData.title) builtEmbed.setTitle(String(embedData.title));
+                        if (embedData.description) builtEmbed.setDescription(String(embedData.description));
+                        if (embedData.url) builtEmbed.setURL(String(embedData.url));
+                        if (typeof embedData.color === 'number') builtEmbed.setColor(embedData.color);
+                        if (Array.isArray(embedData.fields) && embedData.fields.length > 0) {
+                            builtEmbed.addFields(
+                                embedData.fields.map((f) => ({
+                                    name: String(f.name || '-'),
+                                    value: String(f.value || '-'),
+                                    inline: Boolean(f.inline),
+                                })),
+                            );
+                        }
                     }
                 }
 

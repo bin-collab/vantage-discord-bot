@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Models\User;
 use App\Services\Audit\AuditLogger;
+use Filament\Support\Facades\FilamentTimezone;
 use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
@@ -28,6 +29,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        FilamentTimezone::set('Asia/Shanghai');
+
         RateLimiter::for('internal-bot-high', function (Request $request): Limit {
             return Limit::perMinute(1200)->by($request->ip() ?: 'discord-bot');
         });

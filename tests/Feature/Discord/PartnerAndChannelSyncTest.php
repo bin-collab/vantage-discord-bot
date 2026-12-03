@@ -323,8 +323,48 @@ class PartnerAndChannelSyncTest extends TestCase
             ->assertJson([
                 'acknowledged' => true,
                 'welcome_delivery' => [
+                    'mode' => 'channel',
+                    'discord_user_id' => '99001122',
                     'channel_id' => $channel->channel_id,
                     'content' => '欢迎 <@99001122>（new_partner）来到 本地测试！',
+                ],
+            ]);
+
+        Livewire::actingAs($admin)
+            ->test(WelcomeSettings::class)
+            ->fillForm([
+                'welcome_enabled' => true,
+                'welcome_delivery_mode' => 'dm',
+                'welcome_message' => '私信欢迎 {user} 加入 {server}！',
+            ])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertDatabaseHas('discord_servers', [
+            'id' => $server->getKey(),
+            'welcome_delivery_mode' => 'dm',
+            'welcome_channel_id' => null,
+        ]);
+
+        $this->postSigned('/api/internal/discord/member-sync', [
+            'guild_id' => $server->guild_id,
+            'guild_name' => $server->name,
+            'event_type' => 'member_add',
+            'members' => [
+                [
+                    'discord_user_id' => '99001133',
+                    'username' => 'dm_partner',
+                    'role_ids' => [],
+                ],
+            ],
+        ])->assertOk()
+            ->assertJson([
+                'acknowledged' => true,
+                'welcome_delivery' => [
+                    'mode' => 'dm',
+                    'discord_user_id' => '99001133',
+                    'channel_id' => null,
+                    'content' => '私信欢迎 <@99001133> 加入 本地测试！',
                 ],
             ]);
 

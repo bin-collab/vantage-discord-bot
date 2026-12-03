@@ -174,6 +174,18 @@ class DiscordBotClient
     }
 
     /**
+     * @return array<string, mixed>
+     */
+    public function sendDirectMessage(string $guildId, string $discordUserId, string $content): array
+    {
+        return $this->post('/actions/send-dm', [
+            'guild_id' => $guildId,
+            'discord_user_id' => $discordUserId,
+            'content' => $content,
+        ]);
+    }
+
+    /**
      * @param  array<string, mixed>  $payload
      * @return array<string, mixed>
      */

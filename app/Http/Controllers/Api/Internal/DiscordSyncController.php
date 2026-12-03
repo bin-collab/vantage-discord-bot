@@ -72,15 +72,20 @@ class DiscordSyncController extends Controller
                 ->where('is_active', true)
                 ->first();
 
-            if ($server !== null && $server->welcome_enabled && filled($server->welcome_channel_id)) {
-                $firstMember = $validated['members'][0];
-                $discordUserId = (string) $firstMember['discord_user_id'];
-                $username = (string) ($firstMember['username'] ?? $discordUserId);
+            if ($server !== null && $server->welcome_enabled) {
+                $mode = (string) ($server->welcome_delivery_mode ?: 'channel');
+                if ($mode !== 'channel' || filled($server->welcome_channel_id)) {
+                    $firstMember = $validated['members'][0];
+                    $discordUserId = (string) $firstMember['discord_user_id'];
+                    $username = (string) ($firstMember['username'] ?? $discordUserId);
 
-                $welcomeDelivery = [
-                    'channel_id' => (string) $server->welcome_channel_id,
-                    'content' => $server->renderWelcomeMessage($discordUserId, $username),
-                ];
+                    $welcomeDelivery = [
+                        'mode' => $mode,
+                        'discord_user_id' => $discordUserId,
+                        'channel_id' => filled($server->welcome_channel_id) ? (string) $server->welcome_channel_id : null,
+                        'content' => $server->renderWelcomeMessage($discordUserId, $username),
+                    ];
+                }
             }
         }
 

@@ -129,7 +129,7 @@ class MonthlyReportResource extends Resource
                     ->label('Webinar 出席率')
                     ->formatStateUsing(fn (?float $state): string => $state !== null ? "{$state}%" : '-'),
                 TextColumn::make('generated_at')
-                    ->label('生成时间 (UTC)')
+                    ->label('生成时间')
                     ->dateTime('Y-m-d H:i')
                     ->sortable(),
             ])

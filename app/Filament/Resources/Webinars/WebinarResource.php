@@ -75,11 +75,11 @@ class WebinarResource extends Resource
                             ->default(WebinarStatus::Scheduled->value)
                             ->required(),
                         DateTimePicker::make('start_at')
-                            ->label('开始时间 (UTC)')
+                            ->label('开始时间')
                             ->seconds(false)
                             ->required(),
                         DateTimePicker::make('end_at')
-                            ->label('结束时间 (UTC)')
+                            ->label('结束时间')
                             ->seconds(false),
                         TextInput::make('timezone')
                             ->label('展示时区')
@@ -123,7 +123,7 @@ class WebinarResource extends Resource
                             ->formatStateUsing(fn (WebinarStatus $state): string => $state->label())
                             ->color(fn (WebinarStatus $state): string => $state->color()),
                         TextEntry::make('start_at')
-                            ->label('开始时间 (UTC)')
+                            ->label('开始时间')
                             ->dateTime('Y-m-d H:i'),
                         TextEntry::make('announceChannel.name')
                             ->label('发布频道')
@@ -171,7 +171,7 @@ class WebinarResource extends Resource
                     ->label('主讲人')
                     ->placeholder('-'),
                 TextColumn::make('start_at')
-                    ->label('开始时间 (UTC)')
+                    ->label('开始时间')
                     ->dateTime('Y-m-d H:i')
                     ->sortable(),
                 TextColumn::make('registrations_count')

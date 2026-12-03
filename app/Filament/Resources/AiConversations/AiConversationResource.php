@@ -47,7 +47,7 @@ class AiConversationResource extends Resource
                     ->columns(3)
                     ->schema([
                         TextEntry::make('created_at')
-                            ->label('时间 (UTC)')
+                            ->label('时间')
                             ->dateTime('Y-m-d H:i:s'),
                         TextEntry::make('discord_user_id')
                             ->label('Discord User ID'),
