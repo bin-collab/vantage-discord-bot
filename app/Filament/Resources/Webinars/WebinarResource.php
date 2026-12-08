@@ -33,7 +33,7 @@ class WebinarResource extends Resource
 
     protected static string|UnitEnum|null $navigationGroup = '内容与活动运营';
 
-    protected static ?string $navigationLabel = '每月网络研讨会 (Webinar)';
+    protected static ?string $navigationLabel = '每月网络研讨会';
 
     protected static ?string $modelLabel = '网络研讨会';
 

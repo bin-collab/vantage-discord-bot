@@ -3,7 +3,6 @@
 namespace App\Models;
 
 use App\Enums\ModerationRiskLevel;
-use App\Enums\ModerationRuleType;
 use App\Services\Moderation\ModerationService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -32,7 +31,7 @@ class ModerationRule extends Model
     protected function casts(): array
     {
         return [
-            'rule_type' => ModerationRuleType::class,
+            'rule_type' => 'string',
             'risk_level' => ModerationRiskLevel::class,
             'conditions_json' => 'array',
             'actions_json' => 'array',
@@ -45,6 +44,14 @@ class ModerationRule extends Model
     {
         static::saved(fn () => ModerationService::clearCache());
         static::deleted(fn () => ModerationService::clearCache());
+    }
+
+    /**
+     * @return BelongsTo<ModerationRuleType, $this>
+     */
+    public function ruleTypeRecord(): BelongsTo
+    {
+        return $this->belongsTo(ModerationRuleType::class, 'rule_type', 'code');
     }
 
     /**

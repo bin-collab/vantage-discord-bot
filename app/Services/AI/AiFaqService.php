@@ -4,6 +4,7 @@ namespace App\Services\AI;
 
 use App\Enums\AiDecisionType;
 use App\Models\AiConversation;
+use App\Models\AiSetting;
 use App\Models\DiscordServer;
 use App\Models\KnowledgeChunk;
 use App\Models\KnowledgeDocument;
@@ -227,6 +228,16 @@ class AiFaqService
 
     public function containsInvestmentAdviceIntent(string $text): bool
     {
+        $guardRules = $this->getGuardRules();
+        if (($guardRules['enable_investment_refusal'] ?? true) === false) {
+            return false;
+        }
+
+        $customKeywords = $guardRules['investment_keywords'] ?? null;
+        if (is_string($customKeywords) && trim($customKeywords) !== '') {
+            return $this->matchesKeywordList($text, $customKeywords);
+        }
+
         $pattern = '/(买涨|买跌|做多|做空|买入建议|卖出建议|建仓|平仓|止损位|止盈位|目标价|行情分析|走势预测|能涨吗|会跌吗|稳赚|保本|包赔|交易建议|投资建议|理财建议|带单|喊单|推荐.{0,6}(品种|货币对|黄金|比特币|股票|仓位)|buy\s+or\s+sell|long\s+or\s+short|price\s+prediction|trading\s+advice|investment\s+advice|financial\s+advice|guaranteed\s+profit|entry\s+point)/iu';
 
         return preg_match($pattern, $text) === 1;
@@ -234,6 +245,24 @@ class AiFaqService
 
     public function detectAccountOrComplianceCategory(string $text): ?string
     {
+        $guardRules = $this->getGuardRules();
+        if (($guardRules['enable_account_escalation'] ?? true) === false) {
+            return null;
+        }
+
+        $configuredRules = $guardRules['escalation_rules'] ?? null;
+        if (is_array($configuredRules) && $configuredRules !== []) {
+            foreach ($configuredRules as $rule) {
+                $categoryCode = trim((string) ($rule['category_code'] ?? ''));
+                $keywords = trim((string) ($rule['keywords'] ?? ''));
+                if ($categoryCode !== '' && $keywords !== '' && $this->matchesKeywordList($text, $keywords)) {
+                    return $categoryCode;
+                }
+            }
+
+            return null;
+        }
+
         $rules = [
             'compliance' => '/(投诉|举报|违规|洗钱|欺诈|合规|complaint|report\s+abuse|compliance)/iu',
             'deposit_withdrawal' => '/(出金|提现|入金|充值|未到账|到账慢|银行卡|usdt|deposit|withdraw|withdrawal|payout)/iu',
@@ -248,6 +277,47 @@ class AiFaqService
         }
 
         return null;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function getGuardRules(): array
+    {
+        $setting = AiSetting::query()->where('key', 'default')->first()
+            ?? AiSetting::query()->first();
+
+        return is_array($setting?->faq_guard_rules) ? $setting->faq_guard_rules : [];
+    }
+
+    private function matchesKeywordList(string $text, string $rawKeywords): bool
+    {
+        $trimmed = trim($rawKeywords);
+        if ($trimmed === '') {
+            return false;
+        }
+
+        if (str_starts_with($trimmed, '/') && @preg_match($trimmed, $text) === 1) {
+            return true;
+        }
+
+        $terms = preg_split('/[\r\n,，]+/u', $trimmed) ?: [];
+        foreach ($terms as $term) {
+            $term = trim($term);
+            if ($term === '') {
+                continue;
+            }
+
+            if (str_starts_with($term, '/') && @preg_match($term, $text) === 1) {
+                return true;
+            }
+
+            if (mb_stripos($text, $term) !== false) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

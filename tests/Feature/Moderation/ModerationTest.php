@@ -271,7 +271,7 @@ class ModerationTest extends TestCase
         $marketing = $this->createUserWithRole(StaffRole::Marketing);
 
         $this->actingAs($moderator)->get('/admin/moderation-rules')->assertOk();
-        $this->actingAs($moderator)->get('/admin/moderation-keywords')->assertOk();
+        $this->actingAs($moderator)->get('/admin/moderation-rule-types')->assertOk();
         $this->actingAs($moderator)->get('/admin/moderation-allowlists')->assertOk();
         $this->actingAs($moderator)->get('/admin/moderation-events')->assertOk();
 
@@ -279,6 +279,7 @@ class ModerationTest extends TestCase
 
         $this->actingAs($marketing)->get('/admin/moderation-events')->assertForbidden();
         $this->actingAs($marketing)->get('/admin/moderation-rules')->assertForbidden();
+        $this->actingAs($marketing)->get('/admin/moderation-rule-types')->assertForbidden();
     }
 
     /**

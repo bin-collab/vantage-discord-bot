@@ -419,7 +419,9 @@ class AiFaqAndTicketTest extends TestCase
 
         Livewire::actingAs($support)
             ->test(ListTickets::class)
-            ->callTableAction('claim', $unassignedTicket);
+            ->callTableAction('claim', $unassignedTicket)
+            ->callAction('exportCsv')
+            ->assertFileDownloaded();
 
         $this->assertSame($support->getKey(), $unassignedTicket->fresh()->assigned_to);
         $this->assertSame(TicketStatus::Assigned, $unassignedTicket->fresh()->status);

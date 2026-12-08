@@ -5,10 +5,13 @@ namespace App\Filament\Resources\AiSettings;
 use App\Filament\Resources\AiSettings\Pages\EditAiSetting;
 use App\Filament\Resources\AiSettings\Pages\ListAiSettings;
 use App\Models\AiSetting;
+use App\Models\TicketCategory;
 use App\Services\AI\LlmClient;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -74,6 +77,38 @@ class AiSettingResource extends Resource
                             ->label('系统提示词 (合规约束)')
                             ->columnSpanFull()
                             ->rows(4),
+                    ]),
+                Section::make('FAQ 拦截与转人工规则')
+                    ->description('配置 /faq 触发投资建议拦截或自动转人工工单的关键词；留空将使用系统默认规则。')
+                    ->schema([
+                        Toggle::make('faq_guard_rules.enable_investment_refusal')
+                            ->label('启用投资建议拦截')
+                            ->default(true),
+                        Textarea::make('faq_guard_rules.investment_keywords')
+                            ->label('投资建议拦截关键词（逗号或换行分隔，支持 /正则/）')
+                            ->rows(2)
+                            ->placeholder('买涨, 买跌, 做多, 做空, 买入建议, 卖出建议, 建仓, 平仓, 止损位, 止盈位, 目标价, 行情分析, 走势预测, 稳赚, 保本, 交易建议, 投资建议, 带单, 喊单'),
+                        Toggle::make('faq_guard_rules.enable_account_escalation')
+                            ->label('启用敏感问题自动转人工工单')
+                            ->default(true),
+                        Repeater::make('faq_guard_rules.escalation_rules')
+                            ->label('转人工触发规则（留空则使用系统默认规则）')
+                            ->columns(2)
+                            ->schema([
+                                Select::make('category_code')
+                                    ->label('转入工单分类')
+                                    ->options(fn (): array => TicketCategory::query()
+                                        ->where('is_active', true)
+                                        ->pluck('name', 'code')
+                                        ->all())
+                                    ->searchable()
+                                    ->required(),
+                                TextInput::make('keywords')
+                                    ->label('触发关键词（逗号分隔，支持 /正则/）')
+                                    ->placeholder('例如：入金未到账, 出金失败, 提现卡住')
+                                    ->required(),
+                            ])
+                            ->defaultItems(0),
                     ]),
             ]);
     }

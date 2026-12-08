@@ -16,6 +16,7 @@ class ModerationKeyword extends Model
         'category',
         'keyword',
         'match_type',
+        'warning_message',
         'is_enabled',
         'created_by',
     ];

@@ -16,6 +16,7 @@ class AiSetting extends Model
         'api_key_encrypted',
         'model',
         'system_prompt',
+        'faq_guard_rules',
         'is_enabled',
     ];
 
@@ -33,6 +34,7 @@ class AiSetting extends Model
     {
         return [
             'api_key_encrypted' => 'encrypted',
+            'faq_guard_rules' => 'array',
             'is_enabled' => 'boolean',
         ];
     }

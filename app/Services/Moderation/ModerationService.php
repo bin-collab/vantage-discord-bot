@@ -160,12 +160,12 @@ class ModerationService
             'flagged' => true,
             'event_id' => $event->getKey(),
             'rule_name' => $matchedRule->name,
-            'rule_type' => $matchedRule->rule_type->value,
+            'rule_type' => (string) $matchedRule->rule_type,
             'risk_level' => $matchedRule->risk_level->value,
             'delete_message' => $deleteMessage,
             'timeout_seconds' => $timeoutMinutes * 60,
             'warning_message' => $warnUser
-                ? "您的消息因触发风控规则（{$matchedRule->name}）已被系统拦截处理。如有疑问请联系官方支援频道。"
+                ? $this->resolveWarningMessage($matchedRule, $keywords, $matchedTerms)
                 : null,
             'compliance_alert' => $notifyCompliance && is_string($complianceChannelId) && $complianceChannelId !== ''
                 ? [
@@ -292,17 +292,20 @@ class ModerationService
         string $content,
         array $extractedDomains,
     ): array {
-        if ($rule->rule_type === ModerationRuleType::SpamFlood) {
-            return $this->evaluateSpamFlood($rule, $guildId, $discordUserId, $content);
-        }
+        $conditions = is_array($rule->conditions_json) ? $rule->conditions_json : [];
+        $spamFloodEnabled = array_key_exists('spam_flood_enabled', $conditions)
+            ? (bool) $conditions['spam_flood_enabled']
+            : ((string) $rule->rule_type === ModerationRuleType::SpamFlood->value);
 
-        $matched = [];
+        $matched = $spamFloodEnabled
+            ? $this->evaluateSpamFlood($rule, $guildId, $discordUserId, $content)
+            : [];
         $lowerContent = mb_strtolower($content);
         $lowerUser = mb_strtolower($username);
 
         foreach ($keywords as $entry) {
             $belongsToRule = $entry->rule_id === $rule->getKey()
-                || ($entry->rule_id === null && $entry->category === $rule->rule_type->value);
+                || ($entry->rule_id === null && $entry->category === (string) $rule->rule_type);
 
             if (! $belongsToRule) {
                 continue;
@@ -316,7 +319,7 @@ class ModerationService
                 'regex' => @preg_match($kw, $content) === 1,
                 'domain' => $this->matchesDomain($lowerKw, $extractedDomains),
                 default => mb_strpos($lowerContent, $lowerKw) !== false
-                    || ($rule->rule_type === ModerationRuleType::Impersonation && mb_strpos($lowerUser, $lowerKw) !== false),
+                    || ((string) $rule->rule_type === ModerationRuleType::Impersonation->value && mb_strpos($lowerUser, $lowerKw) !== false),
             };
 
             if ($hit) {
@@ -325,6 +328,39 @@ class ModerationService
         }
 
         return array_values(array_unique($matched));
+    }
+
+    /**
+     * Resolve warning message with 3-tier fallback:
+     * keyword custom message -> rule type custom message -> system default.
+     *
+     * @param  \Illuminate\Support\Collection<int, ModerationKeyword>  $keywords
+     * @param  list<string>  $matchedTerms
+     */
+    private function resolveWarningMessage(
+        ModerationRule $matchedRule,
+        $keywords,
+        array $matchedTerms,
+    ): string {
+        foreach ($keywords as $entry) {
+            $belongsToRule = $entry->rule_id === $matchedRule->getKey()
+                || ($entry->rule_id === null && $entry->category === (string) $matchedRule->rule_type);
+
+            if (! $belongsToRule) {
+                continue;
+            }
+
+            if (in_array(trim($entry->keyword), $matchedTerms, true) && filled($entry->warning_message)) {
+                return (string) $entry->warning_message;
+            }
+        }
+
+        $matchedRule->loadMissing('ruleTypeRecord');
+        if (filled($matchedRule->ruleTypeRecord?->warning_message)) {
+            return (string) $matchedRule->ruleTypeRecord->warning_message;
+        }
+
+        return "您的消息因触发风控规则（{$matchedRule->name}）已被系统拦截处理。如有疑问请联系官方支援频道。";
     }
 
     /**
@@ -413,6 +449,7 @@ class ModerationService
             60,
             static fn (): Collection => ModerationRule::query()
                 ->where('is_enabled', true)
+                ->with('ruleTypeRecord')
                 ->orderBy('priority')
                 ->get(),
         );
