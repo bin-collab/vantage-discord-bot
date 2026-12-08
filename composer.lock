@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "386e8dc1bceaa41442f41b289d8f6df1",
+    "content-hash": "e162038428f588a5e2ebc4bfb1e07617",
     "packages": [
         {
             "name": "anourvalar/eloquent-serialize",
@@ -4547,6 +4547,51 @@
             "time": "2022-12-17T21:53:22+00:00"
         },
         {
+            "name": "smalot/pdfparser",
+            "version": "v2.15.0",
+            "dist": {
+                "type": "zip",
+                "url": "https://mirrors.cloud.tencent.com/repository/composer/smalot/pdfparser/v2.15.0/smalot-pdfparser-v2.15.0.zip",
+                "reference": "5554d3d8e075332e591b6f16923ebc8bc0823e07",
+                "shasum": ""
+            },
+            "require": {
+                "ext-iconv": "*",
+                "ext-zlib": "*",
+                "php": ">=7.1",
+                "symfony/polyfill-mbstring": "^1.18"
+            },
+            "type": "library",
+            "autoload": {
+                "psr-0": {
+                    "Smalot\\PdfParser\\": "src/"
+                }
+            },
+            "license": [
+                "LGPL-3.0"
+            ],
+            "authors": [
+                {
+                    "name": "Sebastien MALOT",
+                    "email": "sebastien@malot.fr"
+                }
+            ],
+            "description": "Pdf parser library. Can read and extract information from pdf file.",
+            "homepage": "https://www.pdfparser.org",
+            "keywords": [
+                "extract",
+                "parse",
+                "parser",
+                "pdf",
+                "text"
+            ],
+            "support": {
+                "issues": "https://github.com/smalot/pdfparser/issues",
+                "source": "https://github.com/smalot/pdfparser/tree/v2.15.0"
+            },
+            "time": "2026-12-07T11:19:25+00:00"
+        },
+        {
             "name": "spatie/invade",
             "version": "2.2.0",
             "dist": {
@@ -9002,12 +9047,12 @@
     ],
     "aliases": [],
     "minimum-stability": "dev",
-    "stability-flags": {},
+    "stability-flags": [],
     "prefer-stable": true,
     "prefer-lowest": false,
     "platform": {
         "php": "^8.2"
     },
-    "platform-dev": {},
+    "platform-dev": [],
     "plugin-api-version": "2.6.0"
 }

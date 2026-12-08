@@ -6,6 +6,7 @@ use App\Models\KnowledgeChunk;
 use App\Models\KnowledgeDocument;
 use Illuminate\Support\Facades\Storage;
 use RuntimeException;
+use Smalot\PdfParser\Parser;
 use Throwable;
 use ZipArchive;
 
@@ -126,7 +127,7 @@ class DocumentChunkerService
         return match ($extension) {
             'txt', 'md', 'markdown', 'csv' => (string) file_get_contents($absolutePath),
             'docx' => $this->extractDocxText($absolutePath),
-            'pdf' => $this->extractBasicPdfText($absolutePath),
+            'pdf' => $this->extractPdfText($absolutePath),
             default => (string) file_get_contents($absolutePath),
         };
     }
@@ -165,20 +166,24 @@ class DocumentChunkerService
         return implode("\n\n", $lines);
     }
 
-    private function extractBasicPdfText(string $path): string
+    private function extractPdfText(string $path): string
     {
-        $raw = (string) file_get_contents($path);
-        if (preg_match_all('/\(([^()]{2,})\)/', $raw, $matches) && $matches[1] !== []) {
-            $cleaned = array_filter(array_map(
-                static fn (string $fragment): string => trim(preg_replace('/[^\PC\s]/u', '', $fragment) ?? ''),
-                $matches[1],
-            ));
-
-            if ($cleaned !== []) {
-                return implode(' ', $cleaned);
-            }
+        try {
+            $parser = new Parser;
+            $pdf = $parser->parseFile($path);
+            $text = trim($pdf->getText());
+        } catch (Throwable $exception) {
+            throw new RuntimeException('PDF 解析失败：'.$exception->getMessage(), 0, $exception);
         }
 
-        throw new RuntimeException('该 PDF 无法直接提取纯文本，建议粘贴文本或上传 Markdown / DOCX 文件。');
+        // Normalize control characters and excessive blank lines.
+        $cleaned = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]+/u', '', $text) ?? $text;
+        $cleaned = trim(preg_replace("/\n{3,}/", "\n\n", str_replace(["\r\n", "\r"], "\n", $cleaned)) ?? $cleaned);
+
+        if ($cleaned === '') {
+            throw new RuntimeException('该 PDF 未包含可提取的文本层（可能是扫描件或转曲图片），建议粘贴文本或上传 Markdown / DOCX 文件。');
+        }
+
+        return $cleaned;
     }
 }
