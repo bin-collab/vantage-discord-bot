@@ -47,11 +47,6 @@ class KnowledgeBaseResource extends Resource
                             ->label('名称')
                             ->required()
                             ->maxLength(255),
-                        TextInput::make('code')
-                            ->label('代码')
-                            ->required()
-                            ->unique(ignoreRecord: true)
-                            ->maxLength(64),
                         Toggle::make('is_active')
                             ->label('启用')
                             ->default(true),
@@ -71,9 +66,6 @@ class KnowledgeBaseResource extends Resource
                     ->label('名称')
                     ->searchable()
                     ->sortable(),
-                TextColumn::make('code')
-                    ->label('代码')
-                    ->badge(),
                 TextColumn::make('documents_count')
                     ->label('文档数')
                     ->counts('documents'),
