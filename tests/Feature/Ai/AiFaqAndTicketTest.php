@@ -639,6 +639,53 @@ class AiFaqAndTicketTest extends TestCase
         $this->assertNotEmpty($result['sources']);
     }
 
+    public function test_faq_falls_back_to_llm_catalog_routing_for_synonym_questions(): void
+    {
+        $kb = KnowledgeBase::query()->create([
+            'name' => '同义词测试知识库',
+            'code' => 'synonym_test',
+            'is_active' => true,
+        ]);
+
+        $doc = KnowledgeDocument::query()->create([
+            'knowledge_base_id' => $kb->getKey(),
+            'title' => 'Vantage 合作伙伴入驻与账号开通流程',
+            'source_type' => 'manual',
+            'raw_content' => '申请人需提交身份证明与合作渠道资料，审核通过后即可开通专属管理后台。',
+            'version' => 1,
+            'is_approved' => true,
+        ]);
+
+        app(DocumentChunkerService::class)->indexDocument($doc);
+
+        Http::fake([
+            'https://api.openlux.ai/v1/chat/completions' => Http::sequence()
+                ->push([
+                    'model' => 'gpt-4o-mini',
+                    'choices' => [[
+                        'message' => ['content' => "[{$doc->getKey()}]"],
+                    ]],
+                ], 200)
+                ->push([
+                    'model' => 'gpt-4o-mini',
+                    'choices' => [[
+                        'message' => ['content' => '您可以提交身份证明与合作渠道资料完成入驻开通。'],
+                    ]],
+                ], 200),
+        ]);
+
+        // "怎么开户" has zero literal token overlap with the doc title/content above.
+        $result = app(AiFaqService::class)->ask([
+            'discord_user_id' => '7100',
+            'username' => 'synonym_tester',
+            'question' => '怎么开户',
+        ]);
+
+        $this->assertSame(AiDecisionType::Answered->value, $result['decision_type']);
+        $this->assertSame(['Vantage 合作伙伴入驻与账号开通流程'], $result['sources']);
+        $this->assertStringContainsString('身份证明', $result['answer']);
+    }
+
     /**
      * @param  array<string, mixed>  $payload
      */

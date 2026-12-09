@@ -136,6 +136,13 @@ class AiFaqService
         $minConfidence = (float) config('ai.min_confidence', 0.25);
 
         if ($retrieved === [] || $retrieved[0]['score'] < $minConfidence) {
+            $catalogFallback = $this->retrieveChunksViaLlmCatalog($question, $minConfidence);
+            if ($catalogFallback !== []) {
+                $retrieved = $catalogFallback;
+            }
+        }
+
+        if ($retrieved === [] || $retrieved[0]['score'] < $minConfidence) {
             $topScore = $retrieved[0]['score'] ?? 0.0;
             $conversation = $this->logConversation(
                 serverId: $server?->getKey(),
@@ -382,6 +389,79 @@ class AiFaqService
         usort($scored, static fn (array $a, array $b): int => $b['score'] <=> $a['score']);
 
         return $scored;
+    }
+
+    /**
+     * Fallback semantic routing: ask the LLM to pick up to 2 relevant document IDs from approved titles
+     * when literal token matching misses synonyms or paraphrased questions.
+     *
+     * @return list<array{chunk_id: int, title: string, content: string, score: float}>
+     */
+    private function retrieveChunksViaLlmCatalog(string $question, float $minConfidence): array
+    {
+        $approvedDocuments = KnowledgeDocument::query()
+            ->where('is_approved', true)
+            ->where('processing_status', 'indexed')
+            ->whereHas('knowledgeBase', fn ($kb) => $kb->where('is_active', true))
+            ->select(['id', 'title'])
+            ->orderBy('id')
+            ->limit(60)
+            ->get();
+
+        if ($approvedDocuments->isEmpty()) {
+            return [];
+        }
+
+        $catalogLines = $approvedDocuments
+            ->map(fn (KnowledgeDocument $doc): string => "ID {$doc->getKey()}: {$doc->title}")
+            ->implode("\n");
+
+        try {
+            $routingResult = $this->llmClient->chat(
+                messages: [[
+                    'role' => 'user',
+                    'content' => "用户问题：{$question}\n\n可选知识文档列表：\n{$catalogLines}",
+                ]],
+                overrideSystemPrompt: '你是内部知识库文档路由器。请根据用户问题与文档标题列表，选出最可能包含答案的最多 2 个文档 ID，严格只返回 JSON 数组（例如 [1, 3]）；如果都不相关，返回 []。不要输出任何解释文字。',
+            );
+        } catch (Throwable) {
+            return [];
+        }
+
+        if (! preg_match('/\[[\d,\s]*\]/', $routingResult['content'], $match)) {
+            return [];
+        }
+
+        $decoded = json_decode($match[0], true);
+        if (! is_array($decoded) || $decoded === []) {
+            return [];
+        }
+
+        $validDocTitles = $approvedDocuments->pluck('title', 'id');
+        $selectedIds = array_values(array_slice(array_unique(array_filter(
+            array_map('intval', $decoded),
+            static fn (int $id): bool => $validDocTitles->has($id),
+        )), 0, 2));
+
+        if ($selectedIds === []) {
+            return [];
+        }
+
+        $chunks = KnowledgeChunk::query()
+            ->whereIn('document_id', $selectedIds)
+            ->orderBy('document_id')
+            ->orderBy('chunk_index')
+            ->limit(3)
+            ->get(['id', 'document_id', 'content']);
+
+        $fallbackScore = max($minConfidence, 0.55);
+
+        return $chunks->map(fn (KnowledgeChunk $chunk): array => [
+            'chunk_id' => $chunk->getKey(),
+            'title' => (string) ($validDocTitles->get($chunk->document_id) ?? 'FAQ'),
+            'content' => (string) $chunk->content,
+            'score' => $fallbackScore,
+        ])->all();
     }
 
     private function normalizeChinese(string $text): string
