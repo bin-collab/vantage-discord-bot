@@ -600,6 +600,45 @@ class AiFaqAndTicketTest extends TestCase
         $this->assertNull(Ticket::query()->findOrFail($complianceTicket->json('ticket_id'))->assigned_to);
     }
 
+    public function test_faq_retrieval_matches_traditional_and_simplified_chinese_automatically(): void
+    {
+        $kb = KnowledgeBase::query()->create([
+            'name' => '繁簡通用測試知識庫',
+            'code' => 'trad_simp_test',
+            'is_active' => true,
+        ]);
+
+        $doc = KnowledgeDocument::query()->create([
+            'knowledge_base_id' => $kb->getKey(),
+            'title' => '註冊Vantage及開設真實交易帳戶程序',
+            'source_type' => 'manual',
+            'raw_content' => '請前往合作夥伴後台填寫註冊資料並完成真實交易帳戶開設驗證。',
+            'version' => 1,
+            'is_approved' => true,
+        ]);
+
+        app(DocumentChunkerService::class)->indexDocument($doc);
+
+        Http::fake([
+            'https://api.openai.com/v1/chat/completions' => Http::response([
+                'model' => 'gpt-4o-mini',
+                'choices' => [[
+                    'message' => ['content' => '您可以前往合作伙伴后台填写资料完成注册与开户验证。'],
+                ]],
+            ], 200),
+        ]);
+
+        $result = app(AiFaqService::class)->ask([
+            'discord_user_id' => '7099',
+            'username' => 'tester',
+            'question' => '如何注册真实交易账户',
+        ]);
+
+        $this->assertSame(AiDecisionType::Answered->value, $result['decision_type']);
+        $this->assertGreaterThanOrEqual(0.25, $result['confidence']);
+        $this->assertNotEmpty($result['sources']);
+    }
+
     /**
      * @param  array<string, mixed>  $payload
      */

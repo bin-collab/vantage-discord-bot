@@ -14,6 +14,7 @@ use App\Services\Audit\AuditLogger;
 use App\Services\Ticket\TicketService;
 use Illuminate\Support\Str;
 use Throwable;
+use Transliterator;
 
 class AiFaqService
 {
@@ -297,7 +298,9 @@ class AiFaqService
             return false;
         }
 
-        if (str_starts_with($trimmed, '/') && @preg_match($trimmed, $text) === 1) {
+        $normalizedText = $this->normalizeChinese($text);
+
+        if (str_starts_with($trimmed, '/') && (@preg_match($trimmed, $text) === 1 || @preg_match($trimmed, $normalizedText) === 1)) {
             return true;
         }
 
@@ -308,11 +311,12 @@ class AiFaqService
                 continue;
             }
 
-            if (str_starts_with($term, '/') && @preg_match($term, $text) === 1) {
+            if (str_starts_with($term, '/') && (@preg_match($term, $text) === 1 || @preg_match($term, $normalizedText) === 1)) {
                 return true;
             }
 
-            if (mb_stripos($text, $term) !== false) {
+            $normalizedTerm = $this->normalizeChinese($term);
+            if (mb_stripos($normalizedText, $normalizedTerm) !== false) {
                 return true;
             }
         }
@@ -325,7 +329,8 @@ class AiFaqService
      */
     private function retrieveApprovedChunks(string $question): array
     {
-        $queryTokens = $this->tokenize($question);
+        $normalizedQuestion = $this->normalizeChinese($question);
+        $queryTokens = $this->tokenize($normalizedQuestion);
         if ($queryTokens === []) {
             return [];
         }
@@ -349,7 +354,8 @@ class AiFaqService
         foreach ($chunks as $chunk) {
             $title = (string) ($approvedDocuments->get($chunk->document_id) ?? 'FAQ');
             $combined = "{$title}\n{$chunk->content}";
-            $docTokens = $this->tokenize($combined);
+            $normalizedCombined = $this->normalizeChinese($combined);
+            $docTokens = $this->tokenize($normalizedCombined);
 
             if ($docTokens === []) {
                 continue;
@@ -361,7 +367,7 @@ class AiFaqService
             }
 
             $score = $overlap / max(1, count($queryTokens));
-            if (mb_stripos($combined, $question) !== false) {
+            if (mb_stripos($normalizedCombined, $normalizedQuestion) !== false) {
                 $score = min(1.0, $score + 0.35);
             }
 
@@ -378,12 +384,35 @@ class AiFaqService
         return $scored;
     }
 
+    private function normalizeChinese(string $text): string
+    {
+        if ($text === '' || ! class_exists(Transliterator::class)) {
+            return $text;
+        }
+
+        static $transliterator = null;
+        static $initialized = false;
+
+        if (! $initialized) {
+            $transliterator = Transliterator::create('Traditional-Simplified');
+            $initialized = true;
+        }
+
+        if ($transliterator === null) {
+            return $text;
+        }
+
+        $converted = $transliterator->transliterate($text);
+
+        return is_string($converted) ? $converted : $text;
+    }
+
     /**
      * @return list<string>
      */
     private function tokenize(string $text): array
     {
-        $lower = mb_strtolower($text);
+        $lower = mb_strtolower($this->normalizeChinese($text));
         $tokens = [];
 
         if (preg_match_all('/[a-z0-9]{2,}/u', $lower, $asciiMatches)) {
