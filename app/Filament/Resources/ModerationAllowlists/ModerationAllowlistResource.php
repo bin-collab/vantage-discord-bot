@@ -5,7 +5,11 @@ namespace App\Filament\Resources\ModerationAllowlists;
 use App\Filament\Resources\ModerationAllowlists\Pages\CreateModerationAllowlist;
 use App\Filament\Resources\ModerationAllowlists\Pages\EditModerationAllowlist;
 use App\Filament\Resources\ModerationAllowlists\Pages\ListModerationAllowlists;
+use App\Models\DiscordChannel;
+use App\Models\DiscordRole;
+use App\Models\DiscordServer;
 use App\Models\ModerationAllowlist;
+use App\Models\Partner;
 use BackedEnum;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
@@ -53,11 +57,26 @@ class ModerationAllowlistResource extends Resource
                                 'discord_role' => '豁免身份组 (Discord Role ID)',
                                 'channel' => '豁免频道 (Discord Channel ID)',
                             ])
+                            ->default('domain')
+                            ->live()
+                            ->afterStateUpdated(function (callable $set): void {
+                                $set('value_text', null);
+                                $set('value_ids', []);
+                            })
                             ->required(),
-                        TextInput::make('value')
-                            ->label('白名单值')
-                            ->required()
+                        TextInput::make('value_text')
+                            ->label('可信域名（多个用逗号分隔）')
+                            ->placeholder('例如：vantagemarkets.com, vantagefx.com')
+                            ->visible(fn ($get): bool => ($get('allow_type') ?? 'domain') === 'domain')
+                            ->required(fn ($get): bool => ($get('allow_type') ?? 'domain') === 'domain')
                             ->maxLength(255),
+                        Select::make('value_ids')
+                            ->label('白名单值（可多选）')
+                            ->multiple()
+                            ->searchable()
+                            ->options(fn ($get): array => self::optionsForAllowType((string) ($get('allow_type') ?? '')))
+                            ->visible(fn ($get): bool => in_array($get('allow_type'), ['discord_user', 'discord_role', 'channel'], true))
+                            ->required(fn ($get): bool => in_array($get('allow_type'), ['discord_user', 'discord_role', 'channel'], true)),
                         Toggle::make('is_enabled')
                             ->label('启用')
                             ->default(true),
@@ -75,9 +94,17 @@ class ModerationAllowlistResource extends Resource
             ->columns([
                 TextColumn::make('allow_type')
                     ->label('类型')
-                    ->badge(),
+                    ->badge()
+                    ->formatStateUsing(fn (string $state): string => match ($state) {
+                        'domain' => '可信域名',
+                        'discord_user' => '豁免成员',
+                        'discord_role' => '豁免身份组',
+                        'channel' => '豁免频道',
+                        default => $state,
+                    }),
                 TextColumn::make('value')
                     ->label('白名单值')
+                    ->formatStateUsing(fn (string $state, ModerationAllowlist $record): string => self::formatAllowlistValue($record->allow_type, $state))
                     ->searchable(),
                 TextColumn::make('notes')
                     ->label('备注')
@@ -90,6 +117,110 @@ class ModerationAllowlistResource extends Resource
                 EditAction::make(),
                 DeleteAction::make(),
             ]);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public static function optionsForAllowType(string $allowType): array
+    {
+        $activeServerId = DiscordServer::query()->where('is_active', true)->value('id');
+
+        return match ($allowType) {
+            'discord_user' => Partner::query()
+                ->when($activeServerId !== null, fn ($query) => $query->where('server_id', $activeServerId))
+                ->whereNotNull('discord_user_id')
+                ->orderBy('username')
+                ->get()
+                ->mapWithKeys(fn (Partner $partner): array => [
+                    (string) $partner->discord_user_id => "{$partner->username} ({$partner->discord_user_id})",
+                ])
+                ->all(),
+            'discord_role' => DiscordRole::query()
+                ->when($activeServerId !== null, fn ($query) => $query->where('server_id', $activeServerId))
+                ->where('is_active', true)
+                ->orderByDesc('position')
+                ->pluck('name', 'role_id')
+                ->all(),
+            'channel' => DiscordChannel::query()
+                ->when($activeServerId !== null, fn ($query) => $query->where('server_id', $activeServerId))
+                ->where('is_active', true)
+                ->whereIn('channel_type', ['text', 'announcement', 'forum'])
+                ->orderBy('position')
+                ->orderBy('name')
+                ->pluck('name', 'channel_id')
+                ->map(fn (string $name): string => "#{$name}")
+                ->all(),
+            default => [],
+        };
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    public static function prepareFormDataForFill(array $data): array
+    {
+        $allowType = (string) ($data['allow_type'] ?? 'domain');
+        $rawValue = (string) ($data['value'] ?? '');
+
+        if ($allowType === 'domain') {
+            $data['value_text'] = $rawValue;
+            $data['value_ids'] = [];
+        } else {
+            $data['value_text'] = null;
+            $data['value_ids'] = self::splitValues($rawValue);
+        }
+
+        return $data;
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    public static function normalizeFormDataForSave(array $data): array
+    {
+        $allowType = (string) ($data['allow_type'] ?? 'domain');
+
+        if ($allowType === 'domain') {
+            $items = self::splitValues((string) ($data['value_text'] ?? $data['value'] ?? ''));
+            $data['value'] = implode(',', $items);
+        } else {
+            $selected = is_array($data['value_ids'] ?? null)
+                ? array_values(array_unique(array_filter(array_map(static fn (mixed $v): string => trim((string) $v), $data['value_ids']))))
+                : self::splitValues((string) ($data['value'] ?? ''));
+            $data['value'] = implode(',', $selected);
+        }
+
+        unset($data['value_text'], $data['value_ids']);
+
+        return $data;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function splitValues(string $raw): array
+    {
+        $parts = preg_split('/[\r\n,，]+/u', trim($raw)) ?: [];
+
+        return array_values(array_unique(array_filter(array_map('trim', $parts))));
+    }
+
+    public static function formatAllowlistValue(string $allowType, string $rawValue): string
+    {
+        $values = self::splitValues($rawValue);
+        if ($values === [] || $allowType === 'domain') {
+            return implode(', ', $values);
+        }
+
+        $options = self::optionsForAllowType($allowType);
+
+        return implode('、', array_map(
+            static fn (string $id): string => $options[$id] ?? $id,
+            $values,
+        ));
     }
 
     public static function getRelations(): array

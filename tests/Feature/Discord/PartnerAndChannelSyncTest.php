@@ -330,11 +330,20 @@ class PartnerAndChannelSyncTest extends TestCase
                 ],
             ]);
 
+        $bronzeRole = DiscordRole::query()->create([
+            'server_id' => $server->getKey(),
+            'role_id' => '1576899047753649999',
+            'name' => 'Bronze',
+            'is_managed' => false,
+            'is_active' => true,
+        ]);
+
         Livewire::actingAs($admin)
             ->test(WelcomeSettings::class)
             ->fillForm([
                 'welcome_enabled' => true,
                 'welcome_delivery_mode' => 'dm',
+                'default_join_role_id' => $bronzeRole->role_id,
                 'welcome_message' => '私信欢迎 {user} 加入 {server}！',
             ])
             ->call('save')
@@ -344,6 +353,7 @@ class PartnerAndChannelSyncTest extends TestCase
             'id' => $server->getKey(),
             'welcome_delivery_mode' => 'dm',
             'welcome_channel_id' => null,
+            'default_join_role_id' => $bronzeRole->role_id,
         ]);
 
         $this->postSigned('/api/internal/discord/member-sync', [
@@ -360,6 +370,7 @@ class PartnerAndChannelSyncTest extends TestCase
         ])->assertOk()
             ->assertJson([
                 'acknowledged' => true,
+                'assign_role_id' => $bronzeRole->role_id,
                 'welcome_delivery' => [
                     'mode' => 'dm',
                     'discord_user_id' => '99001133',

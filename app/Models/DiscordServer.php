@@ -19,6 +19,7 @@ class DiscordServer extends Model
         'welcome_enabled',
         'welcome_delivery_mode',
         'welcome_channel_id',
+        'default_join_role_id',
         'welcome_message',
         'is_active',
         'last_synced_at',
@@ -32,6 +33,7 @@ class DiscordServer extends Model
         return [
             'member_count' => 'integer',
             'welcome_enabled' => 'boolean',
+            'default_join_role_id' => 'string',
             'is_active' => 'boolean',
             'last_synced_at' => 'datetime',
         ];

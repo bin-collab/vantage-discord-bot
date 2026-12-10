@@ -10,6 +10,16 @@ class EditModerationAllowlist extends EditRecord
 {
     protected static string $resource = ModerationAllowlistResource::class;
 
+    protected function mutateFormDataBeforeFill(array $data): array
+    {
+        return ModerationAllowlistResource::prepareFormDataForFill($data);
+    }
+
+    protected function mutateFormDataBeforeSave(array $data): array
+    {
+        return ModerationAllowlistResource::normalizeFormDataForSave($data);
+    }
+
     protected function getHeaderActions(): array
     {
         return [

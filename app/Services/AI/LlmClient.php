@@ -45,7 +45,7 @@ class LlmClient
                 'model' => $model,
                 'messages' => $payloadMessages,
                 'temperature' => 0.2,
-                'max_tokens' => 800,
+                'max_tokens' => (int) config('ai.max_tokens', 2400),
             ]);
 
         if ($response->failed()) {

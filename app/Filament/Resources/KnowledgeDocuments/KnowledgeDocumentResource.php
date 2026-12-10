@@ -25,6 +25,8 @@ use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
+use Illuminate\Support\Facades\Storage;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Throwable;
 use UnitEnum;
 
@@ -93,9 +95,51 @@ class KnowledgeDocumentResource extends Resource
                                 'application/pdf',
                                 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
                             ])
-                            ->maxSize(10240),
+                            ->maxSize(10240)
+                            ->live()
+                            ->afterStateUpdated(function (mixed $state, callable $set): void {
+                                $file = is_array($state) ? reset($state) : $state;
+                                if (! $file) {
+                                    return;
+                                }
+
+                                $absolutePath = null;
+                                $extension = null;
+
+                                if ($file instanceof TemporaryUploadedFile) {
+                                    $absolutePath = $file->getRealPath() ?: null;
+                                    $extension = strtolower($file->getClientOriginalExtension());
+                                } elseif (is_string($file) && Storage::disk('local')->exists($file)) {
+                                    $absolutePath = Storage::disk('local')->path($file);
+                                    $extension = strtolower(pathinfo($absolutePath, PATHINFO_EXTENSION));
+                                }
+
+                                if ($absolutePath === null || ! is_file($absolutePath)) {
+                                    return;
+                                }
+
+                                if (in_array($extension, ['txt', 'md', 'docx', 'pdf'], true)) {
+                                    $set('file_type', $extension);
+                                }
+
+                                try {
+                                    $extracted = app(DocumentChunkerService::class)->extractTextFromPath($absolutePath, $extension);
+                                    $set('raw_content', $extracted);
+                                    Notification::make()
+                                        ->title('已提取文件正文，可直接预览或补充编辑')
+                                        ->success()
+                                        ->send();
+                                } catch (Throwable $exception) {
+                                    Notification::make()
+                                        ->title('文件文本提取失败')
+                                        ->body($exception->getMessage())
+                                        ->warning()
+                                        ->send();
+                                }
+                            }),
                         Textarea::make('raw_content')
                             ->label('FAQ / 文档正文 (可直接粘贴或编辑)')
+                            ->helperText('上传文件后会自动提取正文到此框中；你可以在此直接补充或修改文字，保存时将以本框内容为准进行索引。')
                             ->rows(10),
                     ]),
             ]);

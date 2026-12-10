@@ -102,34 +102,36 @@ class DocumentChunkerService
         return $chunks;
     }
 
-    private function extractContent(KnowledgeDocument $document): string
+    public function extractTextFromPath(string $absolutePath, ?string $extension = null): string
     {
-        if (filled($document->raw_content) && blank($document->file_path)) {
-            return (string) $document->raw_content;
-        }
+        $ext = strtolower($extension ?? pathinfo($absolutePath, PATHINFO_EXTENSION));
 
-        if (blank($document->file_path)) {
-            return (string) ($document->raw_content ?? '');
-        }
-
-        $disk = Storage::disk('local');
-        if (! $disk->exists($document->file_path)) {
-            if (filled($document->raw_content)) {
-                return (string) $document->raw_content;
-            }
-
-            throw new RuntimeException("找不到已上传文件: {$document->file_path}");
-        }
-
-        $absolutePath = $disk->path($document->file_path);
-        $extension = strtolower(pathinfo($absolutePath, PATHINFO_EXTENSION));
-
-        return match ($extension) {
+        return match ($ext) {
             'txt', 'md', 'markdown', 'csv' => (string) file_get_contents($absolutePath),
             'docx' => $this->extractDocxText($absolutePath),
             'pdf' => $this->extractPdfText($absolutePath),
             default => (string) file_get_contents($absolutePath),
         };
+    }
+
+    private function extractContent(KnowledgeDocument $document): string
+    {
+        if (filled($document->raw_content)) {
+            return (string) $document->raw_content;
+        }
+
+        if (blank($document->file_path)) {
+            return '';
+        }
+
+        $disk = Storage::disk('local');
+        if (! $disk->exists($document->file_path)) {
+            throw new RuntimeException("找不到已上传文件: {$document->file_path}");
+        }
+
+        $absolutePath = $disk->path($document->file_path);
+
+        return $this->extractTextFromPath($absolutePath);
     }
 
     private function extractDocxText(string $path): string

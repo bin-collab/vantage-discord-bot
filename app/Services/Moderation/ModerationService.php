@@ -233,15 +233,18 @@ class ModerationService
             ->whereIn('allow_type', ['discord_user', 'discord_role', 'channel']);
 
         foreach ($entries as $entry) {
-            if ($entry->allow_type === 'discord_user' && $entry->value === $discordUserId) {
+            $values = preg_split('/[\r\n,，]+/u', trim((string) $entry->value)) ?: [];
+            $values = array_values(array_filter(array_map('trim', $values)));
+
+            if ($entry->allow_type === 'discord_user' && in_array($discordUserId, $values, true)) {
                 return true;
             }
 
-            if ($entry->allow_type === 'channel' && $entry->value === $channelId) {
+            if ($entry->allow_type === 'channel' && in_array($channelId, $values, true)) {
                 return true;
             }
 
-            if ($entry->allow_type === 'discord_role' && in_array($entry->value, $roleIds, true)) {
+            if ($entry->allow_type === 'discord_role' && array_intersect($values, $roleIds) !== []) {
                 return true;
             }
         }
@@ -264,7 +267,10 @@ class ModerationService
         $allowlistedDomains = $this->getEnabledAllowlists()
             ->where('allow_type', 'domain')
             ->pluck('value')
+            ->flatMap(static fn (string $value): array => preg_split('/[\r\n,，]+/u', trim($value)) ?: [])
             ->map(static fn (string $value): string => mb_strtolower(trim($value)))
+            ->filter()
+            ->values()
             ->all();
 
         return array_values(array_filter($domains, static function (string $domain) use ($allowlistedDomains): bool {

@@ -34,11 +34,11 @@ class TicketCategoryResource extends Resource
 
     protected static string|UnitEnum|null $navigationGroup = '工单管理';
 
-    protected static ?string $navigationLabel = '分类与 SLA';
+    protected static ?string $navigationLabel = '工单分类';
 
     protected static ?string $modelLabel = '工单分类';
 
-    protected static ?string $pluralModelLabel = '工单分类与 SLA';
+    protected static ?string $pluralModelLabel = '工单分类';
 
     protected static ?int $navigationSort = 2;
 
@@ -46,28 +46,19 @@ class TicketCategoryResource extends Resource
     {
         return $schema
             ->components([
-                Section::make('分类与 SLA 配置')
+                Section::make('工单分类配置')
                     ->columns(2)
                     ->schema([
                         TextInput::make('name')
                             ->label('分类名称')
                             ->required()
                             ->maxLength(255),
-                        TextInput::make('code')
-                            ->label('分类代码')
-                            ->required()
-                            ->unique(ignoreRecord: true)
-                            ->maxLength(64),
                         Select::make('default_priority')
                             ->label('默认优先级')
                             ->options(collect(TicketPriority::cases())->mapWithKeys(
                                 fn (TicketPriority $priority): array => [$priority->value => $priority->label()],
                             ))
-                            ->required(),
-                        TextInput::make('sla_first_response_minutes')
-                            ->label('首次响应 SLA (分钟)')
-                            ->numeric()
-                            ->default(120)
+                            ->default(TicketPriority::Normal->value)
                             ->required(),
                         Select::make('default_channel_id')
                             ->label('默认分配 Discord 频道（可选）')
@@ -131,17 +122,11 @@ class TicketCategoryResource extends Resource
                 TextColumn::make('name')
                     ->label('分类名称')
                     ->searchable(),
-                TextColumn::make('code')
-                    ->label('代码')
-                    ->badge(),
                 TextColumn::make('default_priority')
                     ->label('默认优先级')
                     ->badge()
                     ->formatStateUsing(fn (TicketPriority $state): string => $state->label())
                     ->color(fn (TicketPriority $state): string => $state->color()),
-                TextColumn::make('sla_first_response_minutes')
-                    ->label('SLA (分钟)')
-                    ->sortable(),
                 TextColumn::make('defaultChannel.name')
                     ->label('默认频道')
                     ->formatStateUsing(fn (?string $state): string => filled($state) ? "#{$state}" : '-')

@@ -6,6 +6,7 @@ use App\Enums\TicketPriority;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Str;
 
 class TicketCategory extends Model
 {
@@ -36,6 +37,22 @@ class TicketCategory extends Model
             'default_channel_id' => 'string',
             'is_active' => 'boolean',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        static::creating(function (TicketCategory $category): void {
+            if (blank($category->code)) {
+                $base = Str::slug((string) $category->name, '_');
+                $category->code = $base !== '' && ! static::query()->where('code', $base)->exists()
+                    ? Str::limit($base, 64, '')
+                    : 'cat_'.Str::lower(Str::random(8));
+            }
+
+            if ($category->sla_first_response_minutes === null) {
+                $category->sla_first_response_minutes = 120;
+            }
+        });
     }
 
     /**

@@ -167,8 +167,8 @@ class AiFaqService
             ];
         }
 
-        $topChunks = array_slice($retrieved, 0, 3);
-        $topScore = $topChunks[0]['score'];
+        $topScore = $retrieved[0]['score'];
+        $topChunks = $this->expandPrimaryDocumentChunks($retrieved, $topScore);
         $sources = array_values(array_unique(array_map(
             static fn (array $item): string => $item['title'],
             $topChunks,
@@ -183,7 +183,7 @@ class AiFaqService
             $llmResult = $this->llmClient->chat([
                 [
                     'role' => 'user',
-                    'content' => "请仅依据以下已批准的内部知识库资料回答用户问题。如果资料中未提及或无法确认，请明确告知并建议转人工工单，切勿编造或提供任何交易/投资建议。\n\n### 内部知识库片段：\n{$contextBlock}\n\n### 用户问题：\n{$question}",
+                    'content' => "请仅依据以下已批准的内部知识库资料回答用户问题，请务必使用与用户提问相同的语言作答（用户用英文提问则用英文回答，用中文提问则用中文回答）。尽量完整保留资料中的关键步骤、数字、注意事项以及原始链接（URL），不要擅自省略或合并核心步骤。本场景为单轮 FAQ 问答，请直接输出最终解答，严禁在结尾追问用户或添加“如果你愿意/需要，我还可以帮你整理成……”等引导继续对话的寒暄语。如果资料中未提及或无法确认，请明确告知并建议转人工工单，切勿编造或提供任何交易/投资建议。\n\n### 内部知识库片段：\n{$contextBlock}\n\n### 用户问题：\n{$question}",
                 ],
             ]);
 
@@ -380,6 +380,7 @@ class AiFaqService
 
             $scored[] = [
                 'chunk_id' => $chunk->getKey(),
+                'document_id' => (int) $chunk->document_id,
                 'title' => $title,
                 'content' => $chunk->content,
                 'score' => min(1.0, $score),
@@ -451,17 +452,50 @@ class AiFaqService
             ->whereIn('document_id', $selectedIds)
             ->orderBy('document_id')
             ->orderBy('chunk_index')
-            ->limit(3)
+            ->limit(12)
             ->get(['id', 'document_id', 'content']);
 
         $fallbackScore = max($minConfidence, 0.55);
 
         return $chunks->map(fn (KnowledgeChunk $chunk): array => [
             'chunk_id' => $chunk->getKey(),
+            'document_id' => (int) $chunk->document_id,
             'title' => (string) ($validDocTitles->get($chunk->document_id) ?? 'FAQ'),
             'content' => (string) $chunk->content,
             'score' => $fallbackScore,
         ])->all();
+    }
+
+    /**
+     * Load up to 12 ordered chunks for the primary matched document so full multi-step guides
+     * and trailing custom edits/links are included in the LLM context.
+     *
+     * @param  list<array{chunk_id: int, document_id?: int, title: string, content: string, score: float}>  $retrieved
+     * @return list<array{chunk_id: int, document_id?: int, title: string, content: string, score: float}>
+     */
+    private function expandPrimaryDocumentChunks(array $retrieved, float $topScore): array
+    {
+        $primaryDocId = $retrieved[0]['document_id'] ?? null;
+        if ($primaryDocId === null) {
+            return array_slice($retrieved, 0, 5);
+        }
+
+        $primaryTitle = $retrieved[0]['title'];
+        $docChunks = KnowledgeChunk::query()
+            ->where('document_id', $primaryDocId)
+            ->orderBy('chunk_index')
+            ->limit(12)
+            ->get(['id', 'document_id', 'content'])
+            ->map(fn (KnowledgeChunk $chunk): array => [
+                'chunk_id' => $chunk->getKey(),
+                'document_id' => (int) $chunk->document_id,
+                'title' => $primaryTitle,
+                'content' => (string) $chunk->content,
+                'score' => $topScore,
+            ])
+            ->all();
+
+        return $docChunks !== [] ? $docChunks : array_slice($retrieved, 0, 5);
     }
 
     private function normalizeChinese(string $text): string

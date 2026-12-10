@@ -3,6 +3,7 @@
 namespace App\Filament\Pages;
 
 use App\Models\DiscordChannel;
+use App\Models\DiscordRole;
 use App\Models\DiscordServer;
 use App\Models\User;
 use App\Services\Audit\AuditLogger;
@@ -68,6 +69,7 @@ class WelcomeSettings extends Page
             'welcome_enabled' => $server?->welcome_enabled ?? false,
             'welcome_delivery_mode' => $server?->welcome_delivery_mode ?? 'channel',
             'welcome_channel_id' => $server?->welcome_channel_id,
+            'default_join_role_id' => $server?->default_join_role_id,
             'welcome_message' => $server?->welcome_message ?? "欢迎 {user} 加入 **{server}** 合作伙伴社群！🎉\n您可以直接使用 `/faq` 向 AI 助理咨询运营规则，或使用 `/ticket` 联系专属支持专员。",
         ]);
     }
@@ -119,6 +121,27 @@ class WelcomeSettings extends Page
                             ->rows(5)
                             ->disabled(fn (): bool => ! $this->canEdit())
                             ->helperText('支持占位符：{user}（@新成员）、{username}（成员用户名）、{server}（服务器名称）；留空将使用默认欢迎语。'),
+                        Select::make('default_join_role_id')
+                            ->label('新成员入群默认身份组（可选）')
+                            ->helperText('新成员首次加入服务器时，Bot 将自动为其分配该身份组（请确保 Bot 自身身份组排序高于目标身份组）。')
+                            ->options(function (): array {
+                                $server = DiscordServer::query()->where('is_active', true)->first();
+                                if ($server === null) {
+                                    return [];
+                                }
+
+                                return DiscordRole::query()
+                                    ->where('server_id', $server->getKey())
+                                    ->where('is_active', true)
+                                    ->where('is_managed', false)
+                                    ->orderByDesc('position')
+                                    ->pluck('name', 'role_id')
+                                    ->all();
+                            })
+                            ->dehydrateStateUsing(fn (mixed $state): ?string => filled($state) ? (string) $state : null)
+                            ->searchable()
+                            ->nullable()
+                            ->disabled(fn (): bool => ! $this->canEdit()),
                     ]),
             ]);
     }
@@ -142,13 +165,15 @@ class WelcomeSettings extends Page
             'welcome_enabled' => $server->welcome_enabled,
             'welcome_delivery_mode' => $server->welcome_delivery_mode,
             'welcome_channel_id' => $server->welcome_channel_id,
+            'default_join_role_id' => $server->default_join_role_id,
         ];
 
         $deliveryMode = (string) ($data['welcome_delivery_mode'] ?? 'channel');
         $server->update([
             'welcome_enabled' => (bool) ($data['welcome_enabled'] ?? false),
             'welcome_delivery_mode' => $deliveryMode,
-            'welcome_channel_id' => $deliveryMode === 'dm' ? null : ($data['welcome_channel_id'] ?? null),
+            'welcome_channel_id' => $deliveryMode === 'dm' ? null : (filled($data['welcome_channel_id'] ?? null) ? (string) $data['welcome_channel_id'] : null),
+            'default_join_role_id' => filled($data['default_join_role_id'] ?? null) ? (string) $data['default_join_role_id'] : null,
             'welcome_message' => $data['welcome_message'] ?? null,
         ]);
 
@@ -161,6 +186,7 @@ class WelcomeSettings extends Page
                 'welcome_enabled' => $server->welcome_enabled,
                 'welcome_delivery_mode' => $server->welcome_delivery_mode,
                 'welcome_channel_id' => $server->welcome_channel_id,
+                'default_join_role_id' => $server->default_join_role_id,
             ],
         );
 

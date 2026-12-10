@@ -23,6 +23,7 @@ use Database\Seeders\KnowledgeAndTicketSeeder;
 use Database\Seeders\RbacSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
@@ -684,6 +685,28 @@ class AiFaqAndTicketTest extends TestCase
         $this->assertSame(AiDecisionType::Answered->value, $result['decision_type']);
         $this->assertSame(['Vantage 合作伙伴入驻与账号开通流程'], $result['sources']);
         $this->assertStringContainsString('身份证明', $result['answer']);
+    }
+
+    public function test_knowledge_document_preserves_manual_raw_content_edits_even_when_file_path_exists(): void
+    {
+        Storage::fake('local');
+        Storage::disk('local')->put('knowledge-documents/sample.txt', '来自文件的原始内容');
+
+        $kb = KnowledgeBase::query()->firstOrFail();
+        $doc = KnowledgeDocument::query()->create([
+            'knowledge_base_id' => $kb->getKey(),
+            'title' => '手动补充正文测试',
+            'file_type' => 'txt',
+            'file_path' => 'knowledge-documents/sample.txt',
+            'raw_content' => '来自文件的原始内容\n\n管理员补充的自定义说明：周末客服值班时间 10:00-18:00',
+            'is_approved' => true,
+        ]);
+
+        app(DocumentChunkerService::class)->indexDocument($doc);
+
+        $fresh = $doc->fresh('chunks');
+        $this->assertStringContainsString('管理员补充的自定义说明', (string) $fresh->raw_content);
+        $this->assertStringContainsString('管理员补充的自定义说明', (string) $fresh->chunks->pluck('content')->implode("\n"));
     }
 
     /**

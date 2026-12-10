@@ -590,6 +590,17 @@ client.on(Events.GuildMemberAdd, async (member) => {
             members: [serializeMember(member)],
         });
 
+        if (res?.assign_role_id) {
+            try {
+                const roleId = String(res.assign_role_id);
+                if (!member.roles.cache.has(roleId)) {
+                    await member.roles.add(roleId, 'PCMS auto-assign join role');
+                }
+            } catch (roleErr) {
+                console.error('[discord-bot] Failed to auto-assign join role:', roleErr.message);
+            }
+        }
+
         if (res?.welcome_delivery?.content) {
             const delivery = res.welcome_delivery;
             const mode = delivery.mode || 'channel';
@@ -683,10 +694,13 @@ async function buildFaqReplyPayload({ guildId: targetGuildId, channelId, discord
         question,
     });
 
+    const answerText = String(result.answer || '');
+    const safeDescription = answerText.length > 4090 ? `${answerText.slice(0, 4087)}...` : answerText;
+
     const embed = new EmbedBuilder()
         .setColor(result.decision_type === 'refused_investment_advice' ? 0xdc2626 : 0x0284c7)
         .setTitle('Vantage 合作伙伴 FAQ 助理')
-        .setDescription(result.answer)
+        .setDescription(safeDescription)
         .setFooter({
             text: result.sources?.length
                 ? `来源：${result.sources.join('、')}`
