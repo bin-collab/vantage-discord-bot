@@ -7,6 +7,7 @@ use App\Filament\Resources\KnowledgeBases\Pages\EditKnowledgeBase;
 use App\Filament\Resources\KnowledgeBases\Pages\ListKnowledgeBases;
 use App\Models\KnowledgeBase;
 use BackedEnum;
+use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -75,6 +76,7 @@ class KnowledgeBaseResource extends Resource
             ])
             ->recordActions([
                 EditAction::make(),
+                DeleteAction::make(),
             ]);
     }
 

@@ -179,11 +179,16 @@ class AiFaqService
             $topChunks,
         ));
 
+        $isChineseQuestion = preg_match('/[\x{4e00}-\x{9fff}]/u', $question) === 1;
+        $userPrompt = $isChineseQuestion
+            ? "请仅依据以下已批准的内部知识库资料回答用户问题，并使用中文作答。尽量完整保留资料中的关键步骤、数字、注意事项以及原始链接（URL），不要擅自省略或合并核心步骤。本场景为单轮 FAQ 问答，请直接输出最终解答，严禁在结尾追问用户或添加“如果你愿意/需要，我还可以帮你整理成……”等引导继续对话的寒暄语。如果资料中未提及或无法确认，请明确告知并建议转人工工单，切勿编造或提供任何交易/投资建议。\n\n### 内部知识库片段：\n{$contextBlock}\n\n### 用户问题：\n{$question}"
+            : "IMPORTANT: Reply strictly in the SAME language as the user's question (English if the user asked in English). Do NOT reply in Chinese.\n\nAnswer the user's question based ONLY on the approved internal knowledge base excerpts below. Preserve all key steps, numbers, important notes, and original URLs accurately without omitting steps. This is a single-turn FAQ: provide the direct final answer only, with no follow-up questions or offers like 'If you'd like, I can also...'. If the excerpts do not cover the question, state that clearly and suggest opening a `/ticket`. Never give trading or investment advice.\n\n### Approved Knowledge Base Excerpts:\n{$contextBlock}\n\n### User Question:\n{$question}";
+
         try {
             $llmResult = $this->llmClient->chat([
                 [
                     'role' => 'user',
-                    'content' => "请仅依据以下已批准的内部知识库资料回答用户问题，请务必使用与用户提问相同的语言作答（用户用英文提问则用英文回答，用中文提问则用中文回答）。尽量完整保留资料中的关键步骤、数字、注意事项以及原始链接（URL），不要擅自省略或合并核心步骤。本场景为单轮 FAQ 问答，请直接输出最终解答，严禁在结尾追问用户或添加“如果你愿意/需要，我还可以帮你整理成……”等引导继续对话的寒暄语。如果资料中未提及或无法确认，请明确告知并建议转人工工单，切勿编造或提供任何交易/投资建议。\n\n### 内部知识库片段：\n{$contextBlock}\n\n### 用户问题：\n{$question}",
+                    'content' => $userPrompt,
                 ],
             ]);
 

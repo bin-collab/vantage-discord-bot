@@ -58,7 +58,7 @@ class RoleResource extends Resource
                 'groups' => ['dashboard', 'bot'],
             ],
             'partners' => [
-                'label' => '合作伙伴管理',
+                'label' => '成员管理',
                 'description' => '伙伴成员档案、等级与身份组映射',
                 'groups' => ['partners'],
             ],

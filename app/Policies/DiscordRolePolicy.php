@@ -22,16 +22,24 @@ class DiscordRolePolicy
 
     public function create(User $user): bool
     {
-        return false;
+        return $user->hasPermission('channels.manage') || $user->hasPermission('partners.manage');
     }
 
     public function update(User $user, DiscordRole $role): bool
     {
-        return false;
+        if ($role->is_managed) {
+            return false;
+        }
+
+        return $user->hasPermission('channels.manage') || $user->hasPermission('partners.manage');
     }
 
     public function delete(User $user, DiscordRole $role): bool
     {
-        return false;
+        if ($role->is_managed) {
+            return false;
+        }
+
+        return $user->hasPermission('channels.manage') || $user->hasPermission('partners.manage');
     }
 }

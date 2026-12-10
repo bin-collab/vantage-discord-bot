@@ -151,7 +151,7 @@ class RbacAndAuditTest extends TestCase
         $this->actingAs($owner)
             ->get("/admin/roles/{$adminRole->getKey()}/edit")
             ->assertOk()
-            ->assertSee('合作伙伴管理')
+            ->assertSee('成员管理')
             ->assertSee('风控与合规管理')
             ->assertSee('系统设置与安全审计')
             ->assertSee('partners.view');
@@ -255,7 +255,7 @@ class RbacAndAuditTest extends TestCase
             ->get("/admin/roles/{$adminRole->getKey()}/edit")
             ->assertOk()
             ->assertSee('moderation.view')
-            ->assertDontSee('合作伙伴管理')
+            ->assertDontSee('成员管理')
             ->assertDontSee('社群与频道管理')
             ->assertDontSee('partners.view')
             ->assertDontSee('channels.view')

@@ -3,12 +3,10 @@
 namespace App\Filament\Resources\Partners;
 
 use App\Enums\MemberStatus;
-use App\Enums\VerificationStatus;
 use App\Filament\Resources\Partners\Pages\EditPartner;
 use App\Filament\Resources\Partners\Pages\ListPartners;
 use App\Models\Partner;
 use App\Models\PartnerLevel;
-use App\Models\PartnerVerification;
 use App\Models\User;
 use App\Services\Audit\AuditLogger;
 use App\Services\Discord\DiscordSyncService;
@@ -35,7 +33,7 @@ class PartnerResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedUserGroup;
 
-    protected static string|UnitEnum|null $navigationGroup = '合作伙伴管理';
+    protected static string|UnitEnum|null $navigationGroup = '成员管理';
 
     protected static ?string $navigationLabel = '伙伴成员';
 
@@ -79,12 +77,6 @@ class PartnerResource extends Resource
                             ->searchable()
                             ->preload()
                             ->nullable(),
-                        Select::make('verification_status')
-                            ->label('验证状态')
-                            ->options(collect(VerificationStatus::cases())->mapWithKeys(
-                                fn (VerificationStatus $status): array => [$status->value => $status->label()],
-                            ))
-                            ->required(),
                         Select::make('member_status')
                             ->label('成员状态')
                             ->options(collect(MemberStatus::cases())->mapWithKeys(
@@ -114,11 +106,6 @@ class PartnerResource extends Resource
                     ->badge()
                     ->placeholder('未分级')
                     ->sortable(),
-                TextColumn::make('verification_status')
-                    ->label('验证状态')
-                    ->badge()
-                    ->formatStateUsing(fn (VerificationStatus $state): string => $state->label())
-                    ->color(fn (VerificationStatus $state): string => $state->color()),
                 TextColumn::make('member_status')
                     ->label('成员状态')
                     ->badge()
@@ -143,11 +130,6 @@ class PartnerResource extends Resource
                 SelectFilter::make('partner_level_id')
                     ->label('等级')
                     ->relationship('partnerLevel', 'name'),
-                SelectFilter::make('verification_status')
-                    ->label('验证状态')
-                    ->options(collect(VerificationStatus::cases())->mapWithKeys(
-                        fn (VerificationStatus $status): array => [$status->value => $status->label()],
-                    )),
                 SelectFilter::make('sync_status')
                     ->label('同步状态')
                     ->options([
@@ -208,42 +190,33 @@ class PartnerResource extends Resource
                             Notification::make()->title('同步失败')->body($exception->getMessage())->danger()->send();
                         }
                     }),
-                Action::make('approveVerification')
-                    ->label('通过验证')
-                    ->icon(Heroicon::OutlinedCheckBadge)
-                    ->color('success')
-                    ->visible(fn (Partner $record): bool => (auth()->user()?->can('update', $record) ?? false) && $record->verification_status !== VerificationStatus::Verified)
+                Action::make('kickPartner')
+                    ->label('踢出')
+                    ->icon(Heroicon::OutlinedArrowRightStartOnRectangle)
+                    ->color('danger')
+                    ->requiresConfirmation()
+                    ->modalHeading('踢出 Discord 服务器')
+                    ->modalDescription('确认将该成员从 Discord 服务器中踢出？对方仍可通过邀请链接重新加入。')
+                    ->visible(fn (Partner $record): bool => (auth()->user()?->can('update', $record) ?? false) && $record->member_status !== MemberStatus::Left)
                     ->schema([
-                        Textarea::make('notes')
-                            ->label('审核备注')
+                        Textarea::make('reason')
+                            ->label('踢出原因（可选）')
                             ->rows(2),
                     ])
                     ->action(function (Partner $record, array $data): void {
                         /** @var User|null $actor */
                         $actor = auth()->user();
-                        $before = ['verification_status' => $record->verification_status->value];
 
-                        $record->update(['verification_status' => VerificationStatus::Verified]);
-                        PartnerVerification::query()->create([
-                            'partner_id' => $record->getKey(),
-                            'discord_user_id' => $record->discord_user_id,
-                            'verification_type' => 'manual',
-                            'status' => 'approved',
-                            'notes' => $data['notes'] ?? null,
-                            'reviewed_by' => $actor?->getKey(),
-                            'reviewed_at' => now()->utc(),
-                        ]);
-
-                        app(AuditLogger::class)->record(
-                            action: 'partner.verification_approved',
-                            resourceType: Partner::class,
-                            resourceId: (string) $record->getKey(),
-                            before: $before,
-                            after: ['verification_status' => VerificationStatus::Verified->value],
-                            actor: $actor,
-                        );
-
-                        Notification::make()->title('已完成合作伙伴人工验证')->success()->send();
+                        try {
+                            app(DiscordSyncService::class)->kickPartner($record, $actor, $data['reason'] ?? null);
+                            Notification::make()->title("已将 {$record->username} 踢出 Discord 服务器")->success()->send();
+                        } catch (Throwable $exception) {
+                            Notification::make()
+                                ->title('踢出成员失败')
+                                ->body($exception->getMessage())
+                                ->danger()
+                                ->send();
+                        }
                     }),
                 EditAction::make(),
             ]);

@@ -106,6 +106,43 @@ class DiscordBotClient
      * @param  array<string, mixed>  $payload
      * @return array<string, mixed>
      */
+    public function createRole(string $guildId, array $payload): array
+    {
+        return $this->post('/actions/create-role', [
+            'guild_id' => $guildId,
+            ...$payload,
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    public function updateRole(string $guildId, string $roleId, array $payload): array
+    {
+        return $this->post('/actions/update-role', [
+            'guild_id' => $guildId,
+            'role_id' => $roleId,
+            ...$payload,
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function deleteRole(string $guildId, string $roleId, string $reason = 'PCMS admin deleted role'): array
+    {
+        return $this->post('/actions/delete-role', [
+            'guild_id' => $guildId,
+            'role_id' => $roleId,
+            'reason' => $reason,
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
     public function createChannel(string $guildId, array $payload): array
     {
         return $this->post('/actions/create-channel', [
@@ -145,6 +182,18 @@ class DiscordBotClient
     public function removeMemberTimeout(string $guildId, string $discordUserId, string $reason = 'PCMS review'): array
     {
         return $this->post('/actions/remove-timeout', [
+            'guild_id' => $guildId,
+            'discord_user_id' => $discordUserId,
+            'reason' => $reason,
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function kickMember(string $guildId, string $discordUserId, string $reason = 'PCMS admin kicked member'): array
+    {
+        return $this->post('/actions/kick-member', [
             'guild_id' => $guildId,
             'discord_user_id' => $discordUserId,
             'reason' => $reason,

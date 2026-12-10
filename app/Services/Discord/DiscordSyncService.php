@@ -496,6 +496,51 @@ class DiscordSyncService
     }
 
     /**
+     * Kick a partner from the Discord server and mark them as left locally.
+     */
+    public function kickPartner(Partner $partner, ?User $actor = null, ?string $reason = null): void
+    {
+        $partner->loadMissing('server');
+        if ($partner->server === null) {
+            throw new \RuntimeException('未找到该合作伙伴关联的 Discord 服务器。');
+        }
+
+        $before = [
+            'member_status' => $partner->member_status->value,
+            'discord_role_ids' => $partner->discord_role_ids ?? [],
+        ];
+
+        $kickReason = filled($reason) ? (string) $reason : 'PCMS admin kicked member';
+
+        $this->botClient->kickMember(
+            guildId: $partner->server->guild_id,
+            discordUserId: $partner->discord_user_id,
+            reason: $kickReason,
+        );
+
+        $now = now()->utc();
+        $partner->forceFill([
+            'member_status' => MemberStatus::Left,
+            'discord_role_ids' => [],
+            'sync_status' => 'synced',
+            'sync_error' => null,
+            'synced_at' => $now,
+        ])->save();
+
+        $this->auditLogger->record(
+            action: 'partner.kicked',
+            resourceType: Partner::class,
+            resourceId: (string) $partner->getKey(),
+            before: $before,
+            after: [
+                'member_status' => MemberStatus::Left->value,
+                'reason' => $kickReason,
+            ],
+            actor: $actor,
+        );
+    }
+
+    /**
      * Create a channel on Discord first, then mirror it into the local database.
      *
      * @param  array{name: string, channel_type: string, parent_id?: string|null, topic?: string|null}  $data
@@ -622,5 +667,161 @@ class DiscordSyncService
             before: $snapshot,
             actor: $actor,
         );
+    }
+
+    /**
+     * Create a role on Discord first, then mirror it locally.
+     *
+     * @param  array{name: string, color?: int|string|null}  $data
+     */
+    public function createDiscordRole(array $data, ?User $actor = null): DiscordRole
+    {
+        $server = DiscordServer::query()->where('is_active', true)->first();
+        if ($server === null) {
+            throw new \RuntimeException('尚未同步任何活跃的 Discord 服务器，请先启动 Bot 完成连接。');
+        }
+
+        $colorInt = self::parseColorToInt($data['color'] ?? 0);
+        $result = $this->botClient->createRole($server->guild_id, [
+            'name' => (string) $data['name'],
+            'color' => $colorInt,
+        ]);
+
+        $role = DiscordRole::query()->updateOrCreate(
+            ['role_id' => (string) $result['role_id']],
+            [
+                'server_id' => $server->getKey(),
+                'name' => (string) ($result['name'] ?? $data['name']),
+                'color' => (int) ($result['color'] ?? $colorInt),
+                'position' => (int) ($result['position'] ?? 0),
+                'is_managed' => (bool) ($result['is_managed'] ?? false),
+                'is_active' => true,
+                'synced_at' => now()->utc(),
+            ],
+        );
+
+        $this->auditLogger->record(
+            action: 'role.created',
+            resourceType: DiscordRole::class,
+            resourceId: (string) $role->getKey(),
+            after: [
+                'role_id' => $role->role_id,
+                'name' => $role->name,
+                'color' => $role->color,
+            ],
+            actor: $actor,
+        );
+
+        return $role;
+    }
+
+    /**
+     * Update a role on Discord and persist locally.
+     *
+     * @param  array{name?: string, color?: int|string|null}  $data
+     */
+    public function updateDiscordRole(DiscordRole $role, array $data, ?User $actor = null): DiscordRole
+    {
+        if ($role->is_managed) {
+            throw new \RuntimeException('系统托管身份组不支持修改。');
+        }
+
+        $role->loadMissing('server');
+        $before = [
+            'name' => $role->name,
+            'color' => $role->color,
+        ];
+
+        $colorInt = array_key_exists('color', $data)
+            ? self::parseColorToInt($data['color'])
+            : (int) $role->color;
+
+        $updates = [
+            'name' => (string) ($data['name'] ?? $role->name),
+            'color' => $colorInt,
+        ];
+
+        if ($role->is_active && $role->server !== null) {
+            $result = $this->botClient->updateRole($role->server->guild_id, $role->role_id, $updates);
+            $updates['name'] = (string) ($result['name'] ?? $updates['name']);
+            $updates['color'] = (int) ($result['color'] ?? $updates['color']);
+            $updates['position'] = (int) ($result['position'] ?? $role->position);
+            $updates['synced_at'] = now()->utc();
+        }
+
+        $role->forceFill($updates)->save();
+
+        $this->auditLogger->record(
+            action: 'role.updated',
+            resourceType: DiscordRole::class,
+            resourceId: (string) $role->getKey(),
+            before: $before,
+            after: [
+                'name' => $role->name,
+                'color' => $role->color,
+            ],
+            actor: $actor,
+        );
+
+        return $role;
+    }
+
+    /**
+     * Delete a role on Discord (if active) and remove the local mirror record.
+     */
+    public function deleteDiscordRole(DiscordRole $role, ?User $actor = null): void
+    {
+        if ($role->is_managed) {
+            throw new \RuntimeException('系统托管身份组不支持删除。');
+        }
+
+        $role->loadMissing('server');
+
+        if ($role->is_active && $role->server !== null) {
+            $this->botClient->deleteRole(
+                guildId: $role->server->guild_id,
+                roleId: $role->role_id,
+            );
+        }
+
+        $snapshot = [
+            'role_id' => $role->role_id,
+            'name' => $role->name,
+            'color' => $role->color,
+        ];
+        $resourceId = (string) $role->getKey();
+
+        $role->delete();
+
+        $this->auditLogger->record(
+            action: 'role.deleted',
+            resourceType: DiscordRole::class,
+            resourceId: $resourceId,
+            before: $snapshot,
+            actor: $actor,
+        );
+    }
+
+    public static function parseColorToInt(int|string|null $color): int
+    {
+        if (is_int($color)) {
+            return max(0, min(0xFFFFFF, $color));
+        }
+
+        $hex = ltrim(trim((string) $color), '#');
+        if ($hex === '' || ! ctype_xdigit($hex)) {
+            return 0;
+        }
+
+        return max(0, min(0xFFFFFF, (int) hexdec(substr($hex, 0, 6))));
+    }
+
+    public static function formatColorToHex(?int $color): ?string
+    {
+        if ($color === null || $color <= 0) {
+            return null;
+        }
+
+        return sprintf('#%06X', min(0xFFFFFF, $color));
     }
 }

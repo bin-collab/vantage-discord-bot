@@ -1167,6 +1167,86 @@ const controlServer = http.createServer(async (req, res) => {
                 return;
             }
 
+            if (req.url === '/actions/create-role') {
+                const guild = await resolveTargetGuild(body.guild_id);
+                if (!guild) throw new Error('Guild not found');
+
+                const name = String(body.name || '').trim().slice(0, 100);
+                if (!name) {
+                    sendJson(res, 422, { error: '身份组名称不能为空。' });
+                    return;
+                }
+
+                const role = await guild.roles.create({
+                    name,
+                    color: Number(body.color) || 0,
+                    reason: 'PCMS admin created role',
+                });
+
+                sendJson(res, 201, {
+                    role_id: role.id,
+                    name: role.name,
+                    color: role.color,
+                    position: role.position,
+                    is_managed: Boolean(role.managed),
+                });
+                return;
+            }
+
+            if (req.url === '/actions/update-role') {
+                const guild = await resolveTargetGuild(body.guild_id);
+                if (!guild) throw new Error('Guild not found');
+
+                const role = await guild.roles.fetch(String(body.role_id));
+                if (!role) throw new Error('Role not found');
+                if (role.managed) {
+                    sendJson(res, 422, { error: '系统托管身份组不支持修改。' });
+                    return;
+                }
+
+                const editPayload = {};
+                if (typeof body.name === 'string' && body.name.trim()) {
+                    editPayload.name = body.name.trim().slice(0, 100);
+                }
+                if ('color' in body) {
+                    editPayload.color = Number(body.color) || 0;
+                }
+
+                const updated = await role.edit(editPayload, 'PCMS admin updated role');
+                sendJson(res, 200, {
+                    role_id: updated.id,
+                    name: updated.name,
+                    color: updated.color,
+                    position: updated.position,
+                    is_managed: Boolean(updated.managed),
+                });
+                return;
+            }
+
+            if (req.url === '/actions/delete-role') {
+                const guild = await resolveTargetGuild(body.guild_id);
+                if (!guild) throw new Error('Guild not found');
+
+                try {
+                    const role = await guild.roles.fetch(String(body.role_id));
+                    if (role) {
+                        if (role.managed) {
+                            sendJson(res, 422, { error: '系统托管身份组不支持删除。' });
+                            return;
+                        }
+                        await role.delete(String(body.reason || 'PCMS admin deleted role'));
+                    }
+                    sendJson(res, 200, { deleted: true, role_id: String(body.role_id) });
+                } catch (err) {
+                    if (err?.code === 10011) {
+                        sendJson(res, 200, { deleted: true, already_missing: true, role_id: String(body.role_id) });
+                        return;
+                    }
+                    throw err;
+                }
+                return;
+            }
+
             if (req.url === '/actions/create-channel') {
                 const guild = await resolveTargetGuild(body.guild_id);
                 if (!guild) throw new Error('Guild not found');
@@ -1263,6 +1343,29 @@ const controlServer = http.createServer(async (req, res) => {
                 } catch (err) {
                     if (err?.code === 10003) {
                         sendJson(res, 200, { deleted: true, already_missing: true, channel_id: String(body.channel_id) });
+                        return;
+                    }
+                    throw err;
+                }
+                return;
+            }
+
+            if (req.url === '/actions/kick-member') {
+                const guild = await resolveTargetGuild(body.guild_id);
+                if (!guild) throw new Error('Guild not found');
+
+                try {
+                    const member = await guild.members.fetch(String(body.discord_user_id));
+                    if (!member.kickable) {
+                        sendJson(res, 422, { error: '无法踢出该成员（对方可能是服务器所有者，或身份组高于 Bot，或 Bot 缺少踢出成员权限）。' });
+                        return;
+                    }
+
+                    await member.kick(String(body.reason || 'PCMS admin kicked member'));
+                    sendJson(res, 200, { kicked: true, discord_user_id: String(body.discord_user_id) });
+                } catch (err) {
+                    if (err?.code === 10007) {
+                        sendJson(res, 200, { kicked: true, already_left: true, discord_user_id: String(body.discord_user_id) });
                         return;
                     }
                     throw err;

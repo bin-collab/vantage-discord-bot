@@ -29,7 +29,7 @@ class PartnerLevelResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedTag;
 
-    protected static string|UnitEnum|null $navigationGroup = '合作伙伴管理';
+    protected static string|UnitEnum|null $navigationGroup = '成员管理';
 
     protected static ?string $navigationLabel = '等级与身份组映射';
 

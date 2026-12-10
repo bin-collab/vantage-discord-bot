@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\Audit\AuditLogger;
 use App\Services\Discord\DiscordBotClient;
 use Filament\Actions\Action;
+use Filament\Actions\CreateAction;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Support\Icons\Heroicon;
@@ -20,6 +21,7 @@ class ListDiscordRoles extends ListRecords
     protected function getHeaderActions(): array
     {
         return [
+            CreateAction::make(),
             Action::make('syncNow')
                 ->label('立即同步')
                 ->icon(Heroicon::OutlinedArrowPath)

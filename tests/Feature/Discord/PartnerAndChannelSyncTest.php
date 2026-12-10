@@ -571,6 +571,106 @@ class PartnerAndChannelSyncTest extends TestCase
             && $request['managed_role_ids'] === ['888111000111']);
     }
 
+    public function test_admin_can_create_update_and_delete_discord_roles_synced_with_bot(): void
+    {
+        $server = DiscordServer::query()->create([
+            'guild_id' => '1576899046084321351',
+            'name' => '本地测试',
+            'is_active' => true,
+        ]);
+
+        $admin = $this->createUserWithRole(StaffRole::Admin);
+
+        Http::fake([
+            'http://127.0.0.1:3100/actions/create-role' => Http::response([
+                'role_id' => '1588000000000000001',
+                'name' => 'Platinum',
+                'color' => 0xFFAA00,
+                'position' => 5,
+                'is_managed' => false,
+            ], 201),
+            'http://127.0.0.1:3100/actions/update-role' => Http::response([
+                'role_id' => '1588000000000000001',
+                'name' => 'Platinum Pro',
+                'color' => 0x00AAFF,
+                'position' => 5,
+                'is_managed' => false,
+            ], 200),
+            'http://127.0.0.1:3100/actions/delete-role' => Http::response([
+                'deleted' => true,
+                'role_id' => '1588000000000000001',
+            ], 200),
+        ]);
+
+        $syncService = app(DiscordSyncService::class);
+        $created = $syncService->createDiscordRole([
+            'name' => 'Platinum',
+            'color' => '#FFAA00',
+        ], $admin);
+
+        $this->assertSame('1588000000000000001', $created->role_id);
+        $this->assertSame('Platinum', $created->name);
+        $this->assertSame(0xFFAA00, $created->color);
+
+        $updated = $syncService->updateDiscordRole($created, [
+            'name' => 'Platinum Pro',
+            'color' => '#00AAFF',
+        ], $admin);
+
+        $this->assertSame('Platinum Pro', $updated->name);
+        $this->assertSame(0x00AAFF, $updated->color);
+
+        $syncService->deleteDiscordRole($updated, $admin);
+
+        $this->assertDatabaseMissing('discord_roles', ['role_id' => '1588000000000000001']);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'role.created']);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'role.updated']);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'role.deleted']);
+    }
+
+    public function test_admin_can_kick_partner_from_discord_server(): void
+    {
+        $server = DiscordServer::query()->create([
+            'guild_id' => '1576899046084321351',
+            'name' => '本地测试',
+            'is_active' => true,
+        ]);
+
+        $partner = Partner::query()->create([
+            'server_id' => $server->getKey(),
+            'discord_user_id' => '1576796042559758466',
+            'username' => 'kick_target',
+            'member_status' => MemberStatus::Active,
+            'discord_role_ids' => ['1577209200948543498'],
+            'sync_status' => 'synced',
+        ]);
+
+        $admin = $this->createUserWithRole(StaffRole::Admin);
+
+        Http::fake([
+            'http://127.0.0.1:3100/actions/kick-member' => Http::response([
+                'kicked' => true,
+                'discord_user_id' => '1576796042559758466',
+            ], 200),
+        ]);
+
+        app(DiscordSyncService::class)->kickPartner($partner, $admin, '违反社群规范');
+
+        Http::assertSent(fn ($request) => $request->url() === 'http://127.0.0.1:3100/actions/kick-member'
+            && $request['guild_id'] === '1576899046084321351'
+            && $request['discord_user_id'] === '1576796042559758466'
+            && $request['reason'] === '违反社群规范');
+
+        $fresh = $partner->fresh();
+        $this->assertSame(MemberStatus::Left, $fresh->member_status);
+        $this->assertSame([], $fresh->discord_role_ids);
+        $this->assertNotNull($fresh->synced_at);
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'partner.kicked',
+            'resource_id' => (string) $partner->getKey(),
+        ]);
+    }
+
     /**
      * @param  array<string, mixed>  $payload
      */

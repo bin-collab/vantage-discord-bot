@@ -40,7 +40,7 @@ class AdminPanelProvider extends PanelProvider
                 'primary' => Color::Amber,
             ])
             ->navigationGroups([
-                NavigationGroup::make('合作伙伴管理'),
+                NavigationGroup::make('成员管理'),
                 NavigationGroup::make('社群与频道管理'),
                 NavigationGroup::make('风控与审核管理'),
                 NavigationGroup::make('AI 助理与 FAQ'),
