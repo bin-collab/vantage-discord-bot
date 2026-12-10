@@ -44,6 +44,14 @@ class DiscordChannel extends Model
     }
 
     /**
+     * @return BelongsTo<DiscordChannel, $this>
+     */
+    public function parent(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'parent_id', 'channel_id');
+    }
+
+    /**
      * @return HasMany<ChannelAccessRule, $this>
      */
     public function accessRules(): HasMany

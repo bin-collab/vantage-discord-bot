@@ -23,12 +23,14 @@ use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
+use Filament\Support\Enums\FontWeight;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Throwable;
 use UnitEnum;
 
@@ -128,19 +130,63 @@ class DiscordChannelResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
-            ->defaultSort('position')
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('parent'))
+            ->defaultSort(function (Builder $query): Builder {
+                return $query
+                    ->orderByRaw("CASE WHEN discord_channels.channel_type = 'category' THEN discord_channels.position WHEN discord_channels.parent_id IS NOT NULL THEN COALESCE((SELECT p.position FROM discord_channels AS p WHERE p.channel_id = discord_channels.parent_id AND p.server_id = discord_channels.server_id LIMIT 1), 999999) ELSE -1 END ASC")
+                    ->orderByRaw("CASE WHEN discord_channels.channel_type = 'category' THEN discord_channels.channel_id ELSE COALESCE(discord_channels.parent_id, '') END ASC")
+                    ->orderByRaw("CASE WHEN discord_channels.channel_type = 'category' THEN 0 ELSE 1 END ASC")
+                    ->orderBy('discord_channels.position');
+            })
+            ->defaultPaginationPageOption(50)
             ->columns([
                 TextColumn::make('name')
                     ->label('频道名称')
-                    ->searchable()
-                    ->sortable(),
+                    ->formatStateUsing(function (string $state, DiscordChannel $record): string {
+                        if ($record->channel_type === 'category') {
+                            return "📁 {$state}";
+                        }
+
+                        $icon = match ($record->channel_type) {
+                            'voice' => '🔊 ',
+                            'announcement' => '📢 ',
+                            'forum' => '💬 ',
+                            default => '# ',
+                        };
+
+                        return filled($record->parent_id)
+                            ? "　└─ {$icon}{$state}"
+                            : "{$icon}{$state}";
+                    })
+                    ->weight(fn (DiscordChannel $record): FontWeight => $record->channel_type === 'category' ? FontWeight::Bold : FontWeight::Normal)
+                    ->color(fn (DiscordChannel $record): ?string => $record->channel_type === 'category' ? 'warning' : null)
+                    ->searchable(),
+                TextColumn::make('parent.name')
+                    ->label('所属分类')
+                    ->badge()
+                    ->color('gray')
+                    ->placeholder(fn (DiscordChannel $record): string => $record->channel_type === 'category' ? '分类目录' : '未分类'),
                 TextColumn::make('channel_id')
                     ->label('Channel ID')
                     ->copyable()
                     ->searchable(),
                 TextColumn::make('channel_type')
                     ->label('类型')
-                    ->badge(),
+                    ->badge()
+                    ->formatStateUsing(fn (string $state): string => match ($state) {
+                        'category' => '分类',
+                        'text' => '文字频道',
+                        'announcement' => '公告频道',
+                        'voice' => '语音频道',
+                        'forum' => '论坛频道',
+                        default => $state,
+                    })
+                    ->color(fn (string $state): string => match ($state) {
+                        'category' => 'warning',
+                        'voice' => 'success',
+                        'announcement', 'forum' => 'primary',
+                        default => 'info',
+                    }),
                 TextColumn::make('access_rules_count')
                     ->label('已配规则数')
                     ->counts('accessRules'),
@@ -159,6 +205,15 @@ class DiscordChannelResource extends Resource
                     ->trueLabel('仅现存频道')
                     ->falseLabel('仅已失效频道')
                     ->default(true),
+                SelectFilter::make('parent_id')
+                    ->label('所属分类')
+                    ->options(fn (): array => DiscordChannel::query()
+                        ->where('is_active', true)
+                        ->where('channel_type', 'category')
+                        ->orderBy('position')
+                        ->pluck('name', 'channel_id')
+                        ->all())
+                    ->searchable(),
                 SelectFilter::make('channel_type')
                     ->label('频道类型')
                     ->options([
