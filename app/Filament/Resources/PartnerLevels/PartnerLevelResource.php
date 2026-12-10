@@ -8,6 +8,7 @@ use App\Filament\Resources\PartnerLevels\Pages\ListPartnerLevels;
 use App\Models\DiscordRole;
 use App\Models\PartnerLevel;
 use BackedEnum;
+use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
@@ -33,9 +34,9 @@ class PartnerLevelResource extends Resource
 
     protected static ?string $navigationLabel = '等级与身份组映射';
 
-    protected static ?string $modelLabel = '合作伙伴等级';
+    protected static ?string $modelLabel = '成员等级';
 
-    protected static ?string $pluralModelLabel = '合作伙伴等级';
+    protected static ?string $pluralModelLabel = '成员等级';
 
     protected static ?int $navigationSort = 2;
 
@@ -126,6 +127,8 @@ class PartnerLevelResource extends Resource
             ])
             ->recordActions([
                 EditAction::make(),
+                DeleteAction::make()
+                    ->modalDescription('删除后将清除该等级的身份组映射与频道访问规则，已关联成员的等级将置空（不会删除 Discord 服务器中的身份组）。'),
             ]);
     }
 

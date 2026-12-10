@@ -28,7 +28,7 @@ class ListDiscordRoles extends ListRecords
                 ->color('warning')
                 ->action(function (): void {
                     try {
-                        $result = app(DiscordBotClient::class)->triggerSync();
+                        $result = app(DiscordBotClient::class)->triggerSync(includeMembers: false);
                         Notification::make()
                             ->title('Discord 身份组同步完成')
                             ->body('已同步身份组 '.($result['roles_synced'] ?? 0).' 个。')

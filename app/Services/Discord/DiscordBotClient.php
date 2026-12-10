@@ -11,11 +11,12 @@ class DiscordBotClient
     /**
      * @return array<string, mixed>
      */
-    public function triggerSync(?string $guildId = null): array
+    public function triggerSync(?string $guildId = null, bool $includeMembers = true): array
     {
         $response = $this->post('/actions/sync-now', [
             'guild_id' => $guildId ?? config('discord.guild_id'),
             'return_snapshot' => true,
+            'include_members' => $includeMembers,
         ]);
 
         if (! is_array($response['structure'] ?? null)) {

@@ -101,7 +101,7 @@ class DiscordChannelResource extends Resource
                             ->columnSpanFull()
                             ->visible(fn ($get): bool => in_array($get('channel_type'), ['text', 'announcement', 'forum'], true)),
                     ]),
-                Section::make('合作伙伴等级访问矩阵')
+                Section::make('成员等级访问矩阵')
                     ->description('配置各等级合作伙伴对该频道的访问权限，保存后将推送至 Discord 频道权限覆盖规则。')
                     ->visibleOn('edit')
                     ->schema([
@@ -111,7 +111,7 @@ class DiscordChannelResource extends Resource
                             ->columns(2)
                             ->schema([
                                 Select::make('partner_level_id')
-                                    ->label('合作伙伴等级')
+                                    ->label('成员等级')
                                     ->options(fn (): array => PartnerLevel::query()->where('is_active', true)->orderBy('sort_order')->pluck('name', 'id')->all())
                                     ->required(),
                                 Select::make('access_mode')

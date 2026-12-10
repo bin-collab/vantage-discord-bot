@@ -190,9 +190,39 @@ async function fetchNonBotMembers(guild) {
         return [];
     }
 
-    const fetchedMembers = await guild.members.fetch();
+    const collected = new Map();
 
-    return [...fetchedMembers.values()]
+    try {
+        let after;
+        while (true) {
+            const batch = await guild.members.list({ limit: 1000, ...(after ? { after } : {}) });
+            for (const [id, member] of batch) {
+                collected.set(id, member);
+            }
+            if (batch.size < 1000) {
+                break;
+            }
+            after = batch.last()?.id;
+            if (!after) {
+                break;
+            }
+        }
+    } catch (listErr) {
+        console.warn('[discord-bot] REST guild.members.list failed, falling back to gateway/cache:', listErr?.message || listErr);
+        try {
+            const fetchedMembers = await guild.members.fetch();
+            for (const [id, member] of fetchedMembers) {
+                collected.set(id, member);
+            }
+        } catch (fetchErr) {
+            console.warn('[discord-bot] Gateway guild.members.fetch failed, using cached members:', fetchErr?.message || fetchErr);
+            for (const [id, member] of guild.members.cache) {
+                collected.set(id, member);
+            }
+        }
+    }
+
+    return [...collected.values()]
         .filter((member) => !member.user.bot)
         .map(serializeMember);
 }
@@ -1019,6 +1049,8 @@ const controlServer = http.createServer(async (req, res) => {
 
         try {
             if (req.url === '/actions/sync-now') {
+                const includeMembers = body.include_members !== false;
+
                 if (body.return_snapshot) {
                     const guild = await resolveTargetGuild(body.guild_id || null);
                     if (!guild) {
@@ -1027,7 +1059,7 @@ const controlServer = http.createServer(async (req, res) => {
 
                     const [structure, members] = await Promise.all([
                         buildGuildStructurePayload(guild),
-                        fetchNonBotMembers(guild),
+                        includeMembers ? fetchNonBotMembers(guild) : Promise.resolve([]),
                     ]);
 
                     sendJson(res, 200, {
@@ -1035,6 +1067,18 @@ const controlServer = http.createServer(async (req, res) => {
                         guild_name: guild.name,
                         structure,
                         members,
+                    });
+                    return;
+                }
+
+                if (!includeMembers) {
+                    const { guild, structureResult } = await syncGuildStructureOnly(body.guild_id || null);
+                    sendJson(res, 200, {
+                        guild_id: guild.id,
+                        guild_name: guild.name,
+                        channels_synced: structureResult.channels_synced ?? 0,
+                        roles_synced: structureResult.roles_synced ?? 0,
+                        members_synced: 0,
                     });
                     return;
                 }

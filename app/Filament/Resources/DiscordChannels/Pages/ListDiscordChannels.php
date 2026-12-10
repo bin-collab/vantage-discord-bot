@@ -61,7 +61,7 @@ class ListDiscordChannels extends ListRecords
                 })
                 ->action(function (): void {
                     try {
-                        $result = app(DiscordBotClient::class)->triggerSync();
+                        $result = app(DiscordBotClient::class)->triggerSync(includeMembers: false);
                         $channels = $result['channels_synced'] ?? 0;
                         $roles = $result['roles_synced'] ?? 0;
                         Notification::make()

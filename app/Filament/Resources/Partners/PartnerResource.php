@@ -72,7 +72,7 @@ class PartnerResource extends Resource
                     ->columns(3)
                     ->schema([
                         Select::make('partner_level_id')
-                            ->label('合作伙伴等级')
+                            ->label('成员等级')
                             ->relationship('partnerLevel', 'name')
                             ->searchable()
                             ->preload()
