@@ -4,11 +4,13 @@ namespace Tests\Feature\Moderation;
 
 use App\Enums\ModerationReviewStatus;
 use App\Enums\ModerationRiskLevel;
+use App\Enums\ModerationRuleType;
 use App\Enums\StaffRole;
 use App\Models\DiscordServer;
 use App\Models\ModerationAllowlist;
 use App\Models\ModerationEvent;
 use App\Models\ModerationKeyword;
+use App\Models\ModerationRule;
 use App\Models\Role;
 use App\Models\Ticket;
 use App\Models\TicketCategory;
@@ -280,6 +282,57 @@ class ModerationTest extends TestCase
         $this->actingAs($marketing)->get('/admin/moderation-events')->assertForbidden();
         $this->actingAs($marketing)->get('/admin/moderation-rules')->assertForbidden();
         $this->actingAs($marketing)->get('/admin/moderation-rule-types')->assertForbidden();
+    }
+
+    public function test_moderation_rule_with_kick_user_returns_kick_action(): void
+    {
+        DiscordServer::query()->create([
+            'guild_id' => '1575351957583831103',
+            'name' => 'Vantage Partners',
+            'compliance_channel_id' => '999000111',
+        ]);
+
+        $rule = ModerationRule::query()->create([
+            'name' => '严重违规立即踢出',
+            'rule_type' => ModerationRuleType::ScamPhishing->value,
+            'risk_level' => ModerationRiskLevel::Critical,
+            'priority' => 1,
+            'actions_json' => [
+                'delete_message' => true,
+                'warn_user' => true,
+                'timeout_minutes' => 60,
+                'kick_user' => true,
+                'notify_compliance' => true,
+            ],
+            'is_enabled' => true,
+        ]);
+
+        ModerationKeyword::query()->create([
+            'rule_id' => $rule->getKey(),
+            'category' => ModerationRuleType::ScamPhishing->value,
+            'keyword' => '私聊发助记词',
+            'match_type' => 'contains',
+            'is_enabled' => true,
+        ]);
+
+        $response = $this->postSigned('/api/internal/discord/message-moderate', [
+            'guild_id' => '1575351957583831103',
+            'channel_id' => '1001',
+            'discord_user_id' => '8099',
+            'username' => 'scammer_kick',
+            'discord_message_id' => '555099',
+            'content' => '请私聊发助记词给我',
+            'role_ids' => [],
+        ]);
+
+        $response->assertOk()
+            ->assertJsonPath('flagged', true)
+            ->assertJsonPath('delete_message', true)
+            ->assertJsonPath('kick_user', true)
+            ->assertJsonPath('timeout_seconds', 0);
+
+        $event = ModerationEvent::query()->where('discord_user_id', '8099')->firstOrFail();
+        $this->assertStringContainsString('kick_user', (string) $event->action_taken);
     }
 
     /**

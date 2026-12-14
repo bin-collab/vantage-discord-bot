@@ -26,6 +26,8 @@ return [
             'warn_user' => 'Send Warning Reply',
             'timeout_minutes' => 'Auto-Timeout Duration (minutes, 0 = none)',
             'notify_compliance' => 'Escalate to Compliance Team',
+            'kick_user' => 'Kick Member Immediately',
+            'kick_user_help' => 'When enabled, the Bot immediately kicks the offending member from the Discord server (requires Kick Members permission and a higher Bot role).',
             'bulk_keywords' => 'Keywords / Domains (comma or newline separated)',
             'bulk_keywords_placeholder' => "e.g. switch broker, high rebate, DM support\nor one term per line",
             'bulk_match_type' => 'Bulk Match Mode',

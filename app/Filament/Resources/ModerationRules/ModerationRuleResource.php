@@ -108,6 +108,10 @@ class ModerationRuleResource extends Resource
                         Toggle::make('actions_json.notify_compliance')
                             ->label(__('moderation.rule.fields.notify_compliance'))
                             ->default(false),
+                        Toggle::make('actions_json.kick_user')
+                            ->label(__('moderation.rule.fields.kick_user'))
+                            ->helperText(__('moderation.rule.fields.kick_user_help'))
+                            ->default(false),
                     ]),
                 Section::make(__('moderation.rule.sections.bulk_keywords'))
                     ->description(__('moderation.rule.sections.bulk_keywords_desc'))

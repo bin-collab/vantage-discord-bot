@@ -110,12 +110,14 @@ class ModerationService
         $deleteMessage = (bool) ($actions['delete_message'] ?? true);
         $timeoutMinutes = max(0, (int) ($actions['timeout_minutes'] ?? 0));
         $warnUser = (bool) ($actions['warn_user'] ?? true);
+        $kickUser = (bool) ($actions['kick_user'] ?? false);
         $notifyCompliance = (bool) ($actions['notify_compliance'] ?? false)
             || in_array($matchedRule->risk_level, [ModerationRiskLevel::High, ModerationRiskLevel::Critical], true);
 
         $actionLabels = array_values(array_filter([
             $deleteMessage ? 'delete_message' : null,
-            $timeoutMinutes > 0 ? "timeout_{$timeoutMinutes}m" : null,
+            $kickUser ? 'kick_user' : null,
+            (! $kickUser && $timeoutMinutes > 0) ? "timeout_{$timeoutMinutes}m" : null,
             $warnUser ? 'warn_user' : null,
             $notifyCompliance ? 'notify_compliance' : null,
         ]));
@@ -163,7 +165,8 @@ class ModerationService
             'rule_type' => (string) $matchedRule->rule_type,
             'risk_level' => $matchedRule->risk_level->value,
             'delete_message' => $deleteMessage,
-            'timeout_seconds' => $timeoutMinutes * 60,
+            'kick_user' => $kickUser,
+            'timeout_seconds' => $kickUser ? 0 : ($timeoutMinutes * 60),
             'warning_message' => $warnUser
                 ? $this->resolveWarningMessage($matchedRule, $keywords, $matchedTerms)
                 : null,

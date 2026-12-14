@@ -307,14 +307,6 @@ async function handleModerationForMessage(message) {
         }
     }
 
-    if (decision.timeout_seconds > 0 && message.member?.moderatable) {
-        try {
-            await message.member.timeout(decision.timeout_seconds * 1000, `PCMS 风控自动处置 (${decision.rule_name})`);
-        } catch (error) {
-            console.error('[discord-bot] Failed to timeout member:', error.message);
-        }
-    }
-
     if (decision.warning_message && 'send' in message.channel) {
         try {
             const notice = await message.channel.send(`<@${message.author.id}> ${decision.warning_message}`);
@@ -323,6 +315,24 @@ async function handleModerationForMessage(message) {
             }, 10_000);
         } catch {
             // Ignore if bot cannot send in channel.
+        }
+    }
+
+    if (decision.kick_user) {
+        if (message.member?.kickable) {
+            try {
+                await message.member.kick(`PCMS 风控自动踢出 (${decision.rule_name})`);
+            } catch (error) {
+                console.error('[discord-bot] Failed to kick member:', error.message);
+            }
+        } else {
+            console.warn('[discord-bot] Member is not kickable by bot:', message.author.id);
+        }
+    } else if (decision.timeout_seconds > 0 && message.member?.moderatable) {
+        try {
+            await message.member.timeout(decision.timeout_seconds * 1000, `PCMS 风控自动处置 (${decision.rule_name})`);
+        } catch (error) {
+            console.error('[discord-bot] Failed to timeout member:', error.message);
         }
     }
 

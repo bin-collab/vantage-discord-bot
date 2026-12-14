@@ -26,6 +26,8 @@ return [
             'warn_user' => '发送违规提示',
             'timeout_minutes' => '自动禁言时长 (分钟, 0 表示不禁言)',
             'notify_compliance' => '升级通报至合规团队',
+            'kick_user' => '立即踢出群聊',
+            'kick_user_help' => '开启后，命中本规则的成员将被 Bot 立即移出 Discord 服务器（需 Bot 拥有踢出权限且身份组层级高于目标成员）。',
             'bulk_keywords' => '关键词 / 域名列表（逗号或换行分隔）',
             'bulk_keywords_placeholder' => "例如：换平台, 返佣高, 私聊客服\n或每行一个词条",
             'bulk_match_type' => '批量词条匹配模式',
