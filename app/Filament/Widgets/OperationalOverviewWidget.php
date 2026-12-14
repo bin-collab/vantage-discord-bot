@@ -49,17 +49,17 @@ class OperationalOverviewWidget extends StatsOverviewWidget
             ->count();
 
         return [
-            Stat::make('活跃合作伙伴总数', (string) $activePartners)
-                ->description('Discord 服务器在籍成员数')
+            Stat::make(__('admin.widgets.operational.active_partners'), (string) $activePartners)
+                ->description(__('admin.widgets.operational.active_partners_desc'))
                 ->color('primary'),
-            Stat::make('待处理工单', (string) $openTickets)
-                ->description('按角色权限过滤的未关闭工单')
+            Stat::make(__('admin.widgets.operational.open_tickets'), (string) $openTickets)
+                ->description(__('admin.widgets.operational.open_tickets_desc'))
                 ->color($openTickets > 0 ? 'warning' : 'success'),
-            Stat::make('今日 AI FAQ 问答', (string) $aiQuestionsToday)
-                ->description('基于已批准内部知识库响应')
+            Stat::make(__('admin.widgets.operational.ai_questions_today'), (string) $aiQuestionsToday)
+                ->description(__('admin.widgets.operational.ai_questions_today_desc'))
                 ->color('info'),
-            Stat::make('待举行 Webinar', (string) $upcomingWebinars)
-                ->description('已排程或正在进行中的研讨会')
+            Stat::make(__('admin.widgets.operational.upcoming_webinars'), (string) $upcomingWebinars)
+                ->description(__('admin.widgets.operational.upcoming_webinars_desc'))
                 ->color('success'),
         ];
     }

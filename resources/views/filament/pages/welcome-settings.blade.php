@@ -5,7 +5,7 @@
         @if ($this->canEdit())
             <div>
                 <x-filament::button type="submit">
-                    保存欢迎消息配置
+                    {{ __('content.welcome.actions.save') }}
                 </x-filament::button>
             </div>
         @endif

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\ModerationRuleTypes;
 
+use App\Enums\AdminNavigationGroup;
 use App\Filament\Resources\ModerationRuleTypes\Pages\CreateModerationRuleType;
 use App\Filament\Resources\ModerationRuleTypes\Pages\EditModerationRuleType;
 use App\Filament\Resources\ModerationRuleTypes\Pages\ListModerationRuleTypes;
@@ -28,45 +29,54 @@ class ModerationRuleTypeResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedTag;
 
-    protected static string|UnitEnum|null $navigationGroup = '风控与审核管理';
-
-    protected static ?string $navigationLabel = '风控规则类型';
-
-    protected static ?string $modelLabel = '风控规则类型';
-
-    protected static ?string $pluralModelLabel = '风控规则类型';
+    protected static string|UnitEnum|null $navigationGroup = AdminNavigationGroup::Moderation;
 
     protected static ?int $navigationSort = 2;
+
+    public static function getNavigationLabel(): string
+    {
+        return __('moderation.rule_type.nav_label');
+    }
+
+    public static function getModelLabel(): string
+    {
+        return __('moderation.rule_type.model_label');
+    }
+
+    public static function getPluralModelLabel(): string
+    {
+        return __('moderation.rule_type.plural_label');
+    }
 
     public static function form(Schema $schema): Schema
     {
         return $schema
             ->components([
-                Section::make('规则类型定义')
+                Section::make(__('moderation.rule_type.sections.definition'))
                     ->columns(2)
                     ->schema([
                         TextInput::make('name')
-                            ->label('类型名称')
+                            ->label(__('moderation.rule_type.fields.name'))
                             ->required()
                             ->maxLength(100),
                         Select::make('color')
-                            ->label('徽章颜色')
+                            ->label(__('moderation.rule_type.fields.color'))
                             ->options([
-                                'danger' => '红色 (danger)',
-                                'warning' => '橙色 (warning)',
-                                'info' => '蓝色 (info)',
-                                'success' => '绿色 (success)',
-                                'primary' => '主题色 (primary)',
-                                'gray' => '灰色 (gray)',
+                                'danger' => __('moderation.rule_type.colors.danger'),
+                                'warning' => __('moderation.rule_type.colors.warning'),
+                                'info' => __('moderation.rule_type.colors.info'),
+                                'success' => __('moderation.rule_type.colors.success'),
+                                'primary' => __('moderation.rule_type.colors.primary'),
+                                'gray' => __('moderation.rule_type.colors.gray'),
                             ])
                             ->default('gray')
                             ->required(),
                         Toggle::make('is_active')
-                            ->label('启用')
+                            ->label(__('moderation.rule_type.fields.is_active'))
                             ->default(true),
                         Textarea::make('warning_message')
-                            ->label('默认回复文案（可选）')
-                            ->helperText('当命中该类型的词条未单独设置回复文案时使用；留空则使用系统默认提示。')
+                            ->label(__('moderation.rule_type.fields.warning_message'))
+                            ->helperText(__('moderation.rule_type.fields.warning_message_help'))
                             ->rows(2)
                             ->columnSpanFull(),
                     ]),
@@ -78,15 +88,15 @@ class ModerationRuleTypeResource extends Resource
         return $table
             ->columns([
                 TextColumn::make('name')
-                    ->label('类型名称')
+                    ->label(__('moderation.rule_type.fields.name'))
                     ->badge()
                     ->color(fn (ModerationRuleType $record): string => $record->color ?: 'gray')
                     ->searchable(),
                 TextColumn::make('rules_count')
-                    ->label('关联规则数')
+                    ->label(__('moderation.rule_type.fields.rules_count'))
                     ->counts('rules'),
                 IconColumn::make('is_active')
-                    ->label('启用')
+                    ->label(__('moderation.rule_type.fields.is_active'))
                     ->boolean(),
             ])
             ->recordActions([

@@ -23,32 +23,32 @@ class ListDiscordRoles extends ListRecords
         return [
             CreateAction::make(),
             Action::make('syncNow')
-                ->label('立即同步')
+                ->label(__('community.role.actions.sync_now'))
                 ->icon(Heroicon::OutlinedArrowPath)
                 ->color('warning')
                 ->action(function (): void {
                     try {
                         $result = app(DiscordBotClient::class)->triggerSync(includeMembers: false);
                         Notification::make()
-                            ->title('Discord 身份组同步完成')
-                            ->body('已同步身份组 '.($result['roles_synced'] ?? 0).' 个。')
+                            ->title(__('community.role.notifications.sync_done'))
+                            ->body(__('community.role.notifications.sync_body', ['count' => $result['roles_synced'] ?? 0]))
                             ->success()
                             ->send();
                     } catch (Throwable $exception) {
                         Notification::make()
-                            ->title('同步失败')
+                            ->title(__('community.role.notifications.sync_failed'))
                             ->body($exception->getMessage())
                             ->danger()
                             ->send();
                     }
                 }),
             Action::make('pruneInactive')
-                ->label('清理已失效身份组')
+                ->label(__('community.role.actions.prune_inactive'))
                 ->icon(Heroicon::OutlinedTrash)
                 ->color('danger')
                 ->requiresConfirmation()
-                ->modalHeading('清理已失效的 Discord 身份组')
-                ->modalDescription('将移除所有「存在 = 否」（已在 Discord 删除）的本地镜像记录，不影响 Discord 服务器现有身份组。')
+                ->modalHeading(__('community.role.actions.prune_heading'))
+                ->modalDescription(__('community.role.actions.prune_description'))
                 ->visible(fn (): bool => DiscordRole::query()->where('is_active', false)->exists())
                 ->action(function (): void {
                     $deleted = DiscordRole::query()->where('is_active', false)->delete();
@@ -63,7 +63,7 @@ class ListDiscordRoles extends ListRecords
                     );
 
                     Notification::make()
-                        ->title("已清理 {$deleted} 条已失效的身份组记录")
+                        ->title(__('community.role.notifications.pruned', ['count' => $deleted]))
                         ->success()
                         ->send();
                 }),

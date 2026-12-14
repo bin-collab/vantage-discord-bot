@@ -12,13 +12,7 @@ enum ModerationRuleType: string
 
     public function label(): string
     {
-        return match ($this) {
-            self::CompetitorBroker => '竞争券商推广',
-            self::ScamPhishing => '诈骗与钓鱼链接',
-            self::Impersonation => '假冒官方客服',
-            self::SpamFlood => '刷屏与重复消息',
-            self::SensitiveKeyword => '敏感与违禁词',
-        };
+        return __('enums.moderation_rule_type.'.$this->value);
     }
 
     public function color(): string

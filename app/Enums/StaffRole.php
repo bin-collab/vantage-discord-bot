@@ -12,30 +12,14 @@ enum StaffRole: string
     case Analyst = 'analyst';
     case Compliance = 'compliance';
 
-    public function label(): string
+    public function label(?string $locale = null): string
     {
-        return match ($this) {
-            self::Owner => '最高管理员 (Owner)',
-            self::Admin => '系统管理员 (Admin)',
-            self::Moderator => '社群审核员 (Moderator)',
-            self::Support => '客服支援专员 (Support)',
-            self::Marketing => '市场运营 (Marketing)',
-            self::Analyst => '数据分析师 (Analyst)',
-            self::Compliance => '合规专员 (Compliance)',
-        };
+        return __('enums.staff_role.label.'.$this->value, [], $locale);
     }
 
-    public function description(): string
+    public function description(?string $locale = null): string
     {
-        return match ($this) {
-            self::Owner => '最高权限，由项目方掌握，禁止外部员工修改或移除。',
-            self::Admin => '负责日常系统配置、业务运营管理与后台员工账号分配。',
-            self::Moderator => '负责社群审核、违规处理与成员发送限制。',
-            self::Support => '负责内部 FAQ 维护、工单处理与人工回复。',
-            self::Marketing => '负责内容排程、公告发布与网络研讨会运营。',
-            self::Analyst => '只读访问运营统计与月度数据报表。',
-            self::Compliance => '受控访问合规案件、违规证据与升级工单。',
-        };
+        return __('enums.staff_role.description.'.$this->value, [], $locale);
     }
 
     /**

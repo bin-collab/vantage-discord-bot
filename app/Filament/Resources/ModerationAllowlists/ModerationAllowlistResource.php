@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\ModerationAllowlists;
 
+use App\Enums\AdminNavigationGroup;
 use App\Filament\Resources\ModerationAllowlists\Pages\CreateModerationAllowlist;
 use App\Filament\Resources\ModerationAllowlists\Pages\EditModerationAllowlist;
 use App\Filament\Resources\ModerationAllowlists\Pages\ListModerationAllowlists;
@@ -32,30 +33,39 @@ class ModerationAllowlistResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCheckCircle;
 
-    protected static string|UnitEnum|null $navigationGroup = '风控与审核管理';
-
-    protected static ?string $navigationLabel = '白名单配置';
-
-    protected static ?string $modelLabel = '风控白名单';
-
-    protected static ?string $pluralModelLabel = '风控白名单';
+    protected static string|UnitEnum|null $navigationGroup = AdminNavigationGroup::Moderation;
 
     protected static ?int $navigationSort = 3;
+
+    public static function getNavigationLabel(): string
+    {
+        return __('moderation.allowlist.nav_label');
+    }
+
+    public static function getModelLabel(): string
+    {
+        return __('moderation.allowlist.model_label');
+    }
+
+    public static function getPluralModelLabel(): string
+    {
+        return __('moderation.allowlist.plural_label');
+    }
 
     public static function form(Schema $schema): Schema
     {
         return $schema
             ->components([
-                Section::make('白名单条目')
+                Section::make(__('moderation.allowlist.sections.entry'))
                     ->columns(2)
                     ->schema([
                         Select::make('allow_type')
-                            ->label('白名单类型')
+                            ->label(__('moderation.allowlist.fields.allow_type'))
                             ->options([
-                                'domain' => '可信域名 (Domain)',
-                                'discord_user' => '豁免成员 (Discord User ID)',
-                                'discord_role' => '豁免身份组 (Discord Role ID)',
-                                'channel' => '豁免频道 (Discord Channel ID)',
+                                'domain' => __('moderation.allowlist.types_full.domain'),
+                                'discord_user' => __('moderation.allowlist.types_full.discord_user'),
+                                'discord_role' => __('moderation.allowlist.types_full.discord_role'),
+                                'channel' => __('moderation.allowlist.types_full.channel'),
                             ])
                             ->default('domain')
                             ->live()
@@ -65,23 +75,23 @@ class ModerationAllowlistResource extends Resource
                             })
                             ->required(),
                         TextInput::make('value_text')
-                            ->label('可信域名（多个用逗号分隔）')
-                            ->placeholder('例如：vantagemarkets.com, vantagefx.com')
+                            ->label(__('moderation.allowlist.fields.domain_value'))
+                            ->placeholder(__('moderation.allowlist.fields.domain_placeholder'))
                             ->visible(fn ($get): bool => ($get('allow_type') ?? 'domain') === 'domain')
                             ->required(fn ($get): bool => ($get('allow_type') ?? 'domain') === 'domain')
                             ->maxLength(255),
                         Select::make('value_ids')
-                            ->label('白名单值（可多选）')
+                            ->label(__('moderation.allowlist.fields.value_ids'))
                             ->multiple()
                             ->searchable()
                             ->options(fn ($get): array => self::optionsForAllowType((string) ($get('allow_type') ?? '')))
                             ->visible(fn ($get): bool => in_array($get('allow_type'), ['discord_user', 'discord_role', 'channel'], true))
                             ->required(fn ($get): bool => in_array($get('allow_type'), ['discord_user', 'discord_role', 'channel'], true)),
                         Toggle::make('is_enabled')
-                            ->label('启用')
+                            ->label(__('moderation.allowlist.fields.is_enabled'))
                             ->default(true),
                         Textarea::make('notes')
-                            ->label('备注')
+                            ->label(__('moderation.allowlist.fields.notes'))
                             ->columnSpanFull()
                             ->rows(2),
                     ]),
@@ -93,24 +103,24 @@ class ModerationAllowlistResource extends Resource
         return $table
             ->columns([
                 TextColumn::make('allow_type')
-                    ->label('类型')
+                    ->label(__('moderation.allowlist.fields.type_short'))
                     ->badge()
                     ->formatStateUsing(fn (string $state): string => match ($state) {
-                        'domain' => '可信域名',
-                        'discord_user' => '豁免成员',
-                        'discord_role' => '豁免身份组',
-                        'channel' => '豁免频道',
+                        'domain' => __('moderation.allowlist.types_short.domain'),
+                        'discord_user' => __('moderation.allowlist.types_short.discord_user'),
+                        'discord_role' => __('moderation.allowlist.types_short.discord_role'),
+                        'channel' => __('moderation.allowlist.types_short.channel'),
                         default => $state,
                     }),
                 TextColumn::make('value')
-                    ->label('白名单值')
+                    ->label(__('moderation.allowlist.fields.value'))
                     ->formatStateUsing(fn (string $state, ModerationAllowlist $record): string => self::formatAllowlistValue($record->allow_type, $state))
                     ->searchable(),
                 TextColumn::make('notes')
-                    ->label('备注')
+                    ->label(__('moderation.allowlist.fields.notes'))
                     ->limit(40),
                 IconColumn::make('is_enabled')
-                    ->label('启用')
+                    ->label(__('moderation.allowlist.fields.is_enabled'))
                     ->boolean(),
             ])
             ->recordActions([

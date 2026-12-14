@@ -11,12 +11,7 @@ enum TicketPriority: string
 
     public function label(): string
     {
-        return match ($this) {
-            self::Low => '低',
-            self::Normal => '普通',
-            self::High => '高',
-            self::Urgent => '紧急',
-        };
+        return __('enums.ticket_priority.'.$this->value);
     }
 
     public function color(): string

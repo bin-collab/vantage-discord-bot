@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Partners;
 
+use App\Enums\AdminNavigationGroup;
 use App\Enums\MemberStatus;
 use App\Filament\Resources\Partners\Pages\EditPartner;
 use App\Filament\Resources\Partners\Pages\ListPartners;
@@ -33,15 +34,24 @@ class PartnerResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedUserGroup;
 
-    protected static string|UnitEnum|null $navigationGroup = '成员管理';
-
-    protected static ?string $navigationLabel = '伙伴成员';
-
-    protected static ?string $modelLabel = '合作伙伴';
-
-    protected static ?string $pluralModelLabel = '合作伙伴';
+    protected static string|UnitEnum|null $navigationGroup = AdminNavigationGroup::Members;
 
     protected static ?int $navigationSort = 1;
+
+    public static function getNavigationLabel(): string
+    {
+        return __('members.partner.nav_label');
+    }
+
+    public static function getModelLabel(): string
+    {
+        return __('members.partner.model_label');
+    }
+
+    public static function getPluralModelLabel(): string
+    {
+        return __('members.partner.plural_label');
+    }
 
     public static function canCreate(): bool
     {
@@ -52,33 +62,33 @@ class PartnerResource extends Resource
     {
         return $schema
             ->components([
-                Section::make('Discord 成员档案')
+                Section::make(__('members.partner.sections.profile'))
                     ->columns(2)
                     ->schema([
                         TextInput::make('discord_user_id')
-                            ->label('Discord 用户 ID')
+                            ->label(__('members.partner.fields.discord_user_id'))
                             ->disabled(),
                         TextInput::make('username')
-                            ->label('用户名')
+                            ->label(__('members.partner.fields.username'))
                             ->disabled(),
                         TextInput::make('global_name')
-                            ->label('全局昵称')
+                            ->label(__('members.partner.fields.global_name'))
                             ->disabled(),
                         TextInput::make('nickname')
-                            ->label('服务器昵称')
+                            ->label(__('members.partner.fields.nickname'))
                             ->disabled(),
                     ]),
-                Section::make('等级与状态控制')
+                Section::make(__('members.partner.sections.level_status'))
                     ->columns(3)
                     ->schema([
                         Select::make('partner_level_id')
-                            ->label('成员等级')
+                            ->label(__('members.partner.fields.level'))
                             ->relationship('partnerLevel', 'name')
                             ->searchable()
                             ->preload()
                             ->nullable(),
                         Select::make('member_status')
-                            ->label('成员状态')
+                            ->label(__('members.partner.fields.member_status'))
                             ->options(collect(MemberStatus::cases())->mapWithKeys(
                                 fn (MemberStatus $status): array => [$status->value => $status->label()],
                             ))
@@ -93,27 +103,28 @@ class PartnerResource extends Resource
             ->defaultSort('id', 'desc')
             ->columns([
                 TextColumn::make('discord_user_id')
-                    ->label('Discord ID')
+                    ->label(__('members.partner.fields.discord_id'))
                     ->copyable()
                     ->searchable(),
                 TextColumn::make('username')
-                    ->label('用户名')
+                    ->label(__('members.partner.fields.username'))
                     ->description(fn (Partner $record): ?string => $record->nickname ?? $record->global_name)
                     ->searchable(['username', 'nickname', 'global_name'])
                     ->sortable(),
                 TextColumn::make('partnerLevel.name')
-                    ->label('等级')
+                    ->label(__('members.partner.fields.level_short'))
                     ->badge()
-                    ->placeholder('未分级')
+                    ->placeholder(__('members.partner.fields.level_placeholder'))
                     ->sortable(),
                 TextColumn::make('member_status')
-                    ->label('成员状态')
+                    ->label(__('members.partner.fields.member_status'))
                     ->badge()
                     ->formatStateUsing(fn (MemberStatus $state): string => $state->label())
                     ->color(fn (MemberStatus $state): string => $state->color()),
                 TextColumn::make('sync_status')
-                    ->label('同步状态')
+                    ->label(__('members.partner.fields.sync_status'))
                     ->badge()
+                    ->formatStateUsing(fn (string $state): string => __('members.partner.sync_status_options.'.$state))
                     ->color(fn (string $state): string => match ($state) {
                         'synced' => 'success',
                         'drift' => 'warning',
@@ -122,26 +133,26 @@ class PartnerResource extends Resource
                     })
                     ->tooltip(fn (Partner $record): ?string => $record->sync_error),
                 TextColumn::make('synced_at')
-                    ->label('最后同步')
+                    ->label(__('members.partner.fields.synced_at'))
                     ->dateTime('Y-m-d H:i')
                     ->sortable(),
             ])
             ->filters([
                 SelectFilter::make('partner_level_id')
-                    ->label('等级')
+                    ->label(__('members.partner.fields.level_short'))
                     ->relationship('partnerLevel', 'name'),
                 SelectFilter::make('sync_status')
-                    ->label('同步状态')
+                    ->label(__('members.partner.fields.sync_status'))
                     ->options([
-                        'synced' => '已同步',
-                        'drift' => '存在差异 (Drift)',
-                        'failed' => '同步失败',
-                        'pending' => '待同步',
+                        'synced' => __('members.partner.sync_status_options.synced'),
+                        'drift' => __('members.partner.sync_status_options.drift'),
+                        'failed' => __('members.partner.sync_status_options.failed'),
+                        'pending' => __('members.partner.sync_status_options.pending'),
                     ]),
             ])
             ->recordActions([
                 Action::make('changeLevel')
-                    ->label('调整等级')
+                    ->label(__('members.partner.actions.change_level'))
                     ->icon(Heroicon::OutlinedArrowUpCircle)
                     ->visible(fn (Partner $record): bool => auth()->user()?->can('update', $record) ?? false)
                     ->fillForm(fn (Partner $record): array => [
@@ -149,7 +160,7 @@ class PartnerResource extends Resource
                     ])
                     ->schema([
                         Select::make('partner_level_id')
-                            ->label('目标等级')
+                            ->label(__('members.partner.fields.target_level'))
                             ->options(fn (): array => PartnerLevel::query()->where('is_active', true)->orderBy('sort_order')->pluck('name', 'id')->all())
                             ->nullable()
                             ->searchable(),
@@ -171,13 +182,13 @@ class PartnerResource extends Resource
 
                         try {
                             app(DiscordSyncService::class)->syncPartnerRoles($record, $actor);
-                            Notification::make()->title('等级已更新并同步至 Discord')->success()->send();
+                            Notification::make()->title(__('members.partner.notifications.level_updated_synced'))->success()->send();
                         } catch (Throwable $exception) {
-                            Notification::make()->title('等级已保存，但 Discord 同步失败')->body($exception->getMessage())->warning()->send();
+                            Notification::make()->title(__('members.partner.notifications.level_saved_sync_failed'))->body($exception->getMessage())->warning()->send();
                         }
                     }),
                 Action::make('syncRoles')
-                    ->label('同步 Role')
+                    ->label(__('members.partner.actions.sync_roles'))
                     ->icon(Heroicon::OutlinedArrowPath)
                     ->visible(fn (Partner $record): bool => auth()->user()?->can('update', $record) ?? false)
                     ->action(function (Partner $record): void {
@@ -185,22 +196,22 @@ class PartnerResource extends Resource
                         $actor = auth()->user();
                         try {
                             app(DiscordSyncService::class)->syncPartnerRoles($record, $actor);
-                            Notification::make()->title('Discord 身份组同步成功')->success()->send();
+                            Notification::make()->title(__('members.partner.notifications.roles_synced'))->success()->send();
                         } catch (Throwable $exception) {
-                            Notification::make()->title('同步失败')->body($exception->getMessage())->danger()->send();
+                            Notification::make()->title(__('members.partner.notifications.sync_failed'))->body($exception->getMessage())->danger()->send();
                         }
                     }),
                 Action::make('kickPartner')
-                    ->label('踢出')
+                    ->label(__('members.partner.actions.kick'))
                     ->icon(Heroicon::OutlinedArrowRightStartOnRectangle)
                     ->color('danger')
                     ->requiresConfirmation()
-                    ->modalHeading('踢出 Discord 服务器')
-                    ->modalDescription('确认将该成员从 Discord 服务器中踢出？对方仍可通过邀请链接重新加入。')
+                    ->modalHeading(__('members.partner.actions.kick_heading'))
+                    ->modalDescription(__('members.partner.actions.kick_description'))
                     ->visible(fn (Partner $record): bool => (auth()->user()?->can('update', $record) ?? false) && $record->member_status !== MemberStatus::Left)
                     ->schema([
                         Textarea::make('reason')
-                            ->label('踢出原因（可选）')
+                            ->label(__('members.partner.fields.kick_reason'))
                             ->rows(2),
                     ])
                     ->action(function (Partner $record, array $data): void {
@@ -209,10 +220,10 @@ class PartnerResource extends Resource
 
                         try {
                             app(DiscordSyncService::class)->kickPartner($record, $actor, $data['reason'] ?? null);
-                            Notification::make()->title("已将 {$record->username} 踢出 Discord 服务器")->success()->send();
+                            Notification::make()->title(__('members.partner.notifications.kicked', ['username' => $record->username]))->success()->send();
                         } catch (Throwable $exception) {
                             Notification::make()
-                                ->title('踢出成员失败')
+                                ->title(__('members.partner.notifications.kick_failed'))
                                 ->body($exception->getMessage())
                                 ->danger()
                                 ->send();

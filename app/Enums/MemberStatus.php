@@ -11,12 +11,7 @@ enum MemberStatus: string
 
     public function label(): string
     {
-        return match ($this) {
-            self::Active => '正常',
-            self::Suspended => '限制中',
-            self::Banned => '已封禁',
-            self::Left => '已退出',
-        };
+        return __('enums.member_status.'.$this->value);
     }
 
     public function color(): string

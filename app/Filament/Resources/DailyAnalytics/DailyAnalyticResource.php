@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\DailyAnalytics;
 
+use App\Enums\AdminNavigationGroup;
 use App\Filament\Resources\DailyAnalytics\Pages\ListDailyAnalytics;
 use App\Models\DailyAnalytic;
 use BackedEnum;
@@ -17,15 +18,24 @@ class DailyAnalyticResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedPresentationChartLine;
 
-    protected static string|UnitEnum|null $navigationGroup = '数据报表';
-
-    protected static ?string $navigationLabel = '每日运营指标';
-
-    protected static ?string $modelLabel = '每日指标';
-
-    protected static ?string $pluralModelLabel = '每日运营指标';
+    protected static string|UnitEnum|null $navigationGroup = AdminNavigationGroup::Analytics;
 
     protected static ?int $navigationSort = 2;
+
+    public static function getNavigationLabel(): string
+    {
+        return __('analytics.daily.nav_label');
+    }
+
+    public static function getModelLabel(): string
+    {
+        return __('analytics.daily.model_label');
+    }
+
+    public static function getPluralModelLabel(): string
+    {
+        return __('analytics.daily.plural_label');
+    }
 
     public static function canCreate(): bool
     {
@@ -38,28 +48,28 @@ class DailyAnalyticResource extends Resource
             ->defaultSort('metric_date', 'desc')
             ->columns([
                 TextColumn::make('metric_date')
-                    ->label('日期')
+                    ->label(__('analytics.daily.fields.metric_date'))
                     ->date('Y-m-d')
                     ->sortable(),
                 TextColumn::make('dau')
-                    ->label('DAU')
+                    ->label(__('analytics.daily.fields.dau'))
                     ->sortable(),
                 TextColumn::make('new_members')
-                    ->label('新增成员'),
+                    ->label(__('analytics.daily.fields.new_members')),
                 TextColumn::make('messages_count')
-                    ->label('消息量')
+                    ->label(__('analytics.daily.fields.messages_count'))
                     ->sortable(),
                 TextColumn::make('ai_questions_count')
-                    ->label('AI 问答'),
+                    ->label(__('analytics.daily.fields.ai_questions_count')),
                 TextColumn::make('ai_escalated_count')
-                    ->label('AI 转人工'),
+                    ->label(__('analytics.daily.fields.ai_escalated_count')),
                 TextColumn::make('tickets_created_count')
-                    ->label('新增工单'),
+                    ->label(__('analytics.daily.fields.tickets_created_count')),
                 TextColumn::make('avg_first_response_minutes')
-                    ->label('平均首次回复(分)')
+                    ->label(__('analytics.daily.fields.avg_first_response_minutes'))
                     ->placeholder('-'),
                 TextColumn::make('moderation_events_count')
-                    ->label('风控事件'),
+                    ->label(__('analytics.daily.fields.moderation_events_count')),
             ]);
     }
 

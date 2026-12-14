@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Users;
 
+use App\Enums\AdminNavigationGroup;
 use App\Enums\StaffRole;
 use App\Filament\Resources\Users\Pages\CreateUser;
 use App\Filament\Resources\Users\Pages\EditUser;
@@ -30,15 +31,24 @@ class UserResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedUsers;
 
-    protected static string|UnitEnum|null $navigationGroup = '系统设置与安全审计';
-
-    protected static ?string $navigationLabel = '员工账号';
-
-    protected static ?string $modelLabel = '员工';
-
-    protected static ?string $pluralModelLabel = '员工账号';
+    protected static string|UnitEnum|null $navigationGroup = AdminNavigationGroup::System;
 
     protected static ?int $navigationSort = 1;
+
+    public static function getNavigationLabel(): string
+    {
+        return __('system.user.nav_label');
+    }
+
+    public static function getModelLabel(): string
+    {
+        return __('system.user.model_label');
+    }
+
+    public static function getPluralModelLabel(): string
+    {
+        return __('system.user.plural_label');
+    }
 
     public static function getEloquentQuery(): Builder
     {
@@ -56,26 +66,26 @@ class UserResource extends Resource
     {
         return $schema
             ->components([
-                Section::make('基本资料与安全状态')
+                Section::make(__('system.user.sections.profile'))
                     ->columns(2)
                     ->schema([
                         TextInput::make('name')
-                            ->label('姓名')
+                            ->label(__('system.user.fields.name'))
                             ->required()
                             ->maxLength(255),
                         TextInput::make('email')
-                            ->label('邮箱')
+                            ->label(__('system.user.fields.email'))
                             ->email()
                             ->required()
                             ->unique(ignoreRecord: true)
                             ->maxLength(255),
                         TextInput::make('discord_user_id')
-                            ->label('绑定 Discord User ID')
+                            ->label(__('system.user.fields.discord_user_id'))
                             ->unique(ignoreRecord: true)
                             ->maxLength(32)
-                            ->helperText('绑定后，该员工可直接在 Discord 工单私有线程内回复并同步回后台。'),
+                            ->helperText(__('system.user.fields.discord_user_id_help')),
                         TextInput::make('password')
-                            ->label('密码')
+                            ->label(__('system.user.fields.password'))
                             ->password()
                             ->revealable()
                             ->dehydrateStateUsing(fn (?string $state): ?string => filled($state) ? Hash::make($state) : null)
@@ -83,14 +93,14 @@ class UserResource extends Resource
                             ->required(fn (string $operation): bool => $operation === 'create')
                             ->minLength(8),
                         Toggle::make('is_active')
-                            ->label('启用账号')
+                            ->label(__('system.user.fields.is_active'))
                             ->default(true)
-                            ->helperText('禁用后该员工将立即无法登录管理后台。'),
+                            ->helperText(__('system.user.fields.is_active_help')),
                     ]),
-                Section::make('角色权限分配')
+                Section::make(__('system.user.sections.roles'))
                     ->schema([
                         Select::make('roles')
-                            ->label('所属角色')
+                            ->label(__('system.user.fields.roles'))
                             ->relationship(
                                 name: 'roles',
                                 titleAttribute: 'name',
@@ -117,8 +127,8 @@ class UserResource extends Resource
                                 $currentUser = auth()->user();
 
                                 return $currentUser instanceof User && $currentUser->isOwner()
-                                    ? 'Owner 最高权限角色仅允许现有 Owner 分配。'
-                                    : '可为员工分配一个或多个工作角色。';
+                                    ? __('system.user.fields.roles_help_owner')
+                                    : __('system.user.fields.roles_help_staff');
                             }),
                     ]),
             ]);
@@ -129,33 +139,33 @@ class UserResource extends Resource
         return $table
             ->columns([
                 TextColumn::make('name')
-                    ->label('姓名')
+                    ->label(__('system.user.fields.name'))
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('email')
-                    ->label('邮箱')
+                    ->label(__('system.user.fields.email'))
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('discord_user_id')
-                    ->label('Discord ID')
-                    ->placeholder('未绑定')
+                    ->label(__('system.user.fields.discord_id_short'))
+                    ->placeholder(__('system.user.fields.unbound'))
                     ->searchable(),
                 TextColumn::make('roles.name')
-                    ->label('角色')
+                    ->label(__('system.user.fields.roles_short'))
                     ->badge()
                     ->separator(', '),
                 IconColumn::make('is_active')
-                    ->label('状态')
+                    ->label(__('system.user.fields.status'))
                     ->boolean(),
                 TextColumn::make('last_login_at')
-                    ->label('最近登录')
+                    ->label(__('system.user.fields.last_login_at'))
                     ->dateTime('Y-m-d H:i')
-                    ->placeholder('尚未登录')
+                    ->placeholder(__('system.user.fields.never_logged_in'))
                     ->sortable(),
             ])
             ->filters([
                 TernaryFilter::make('is_active')
-                    ->label('账号启用状态'),
+                    ->label(__('system.user.fields.is_active_filter')),
             ])
             ->recordActions([
                 EditAction::make(),

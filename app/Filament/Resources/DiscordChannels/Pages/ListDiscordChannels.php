@@ -22,14 +22,14 @@ class ListDiscordChannels extends ListRecords
     {
         return [
             CreateAction::make()
-                ->label('新建 Discord 频道'),
+                ->label(__('community.channel.actions.create')),
             Action::make('pruneInactive')
-                ->label('清理已失效频道')
+                ->label(__('community.channel.actions.prune_inactive'))
                 ->icon(Heroicon::OutlinedTrash)
                 ->color('gray')
                 ->requiresConfirmation()
-                ->modalHeading('清理本地已失效的频道记录')
-                ->modalDescription('将移除所有标记为「存在: ✕」（已在 Discord 删除）的本地镜像记录，不影响现存 Discord 频道。')
+                ->modalHeading(__('community.channel.actions.prune_heading'))
+                ->modalDescription(__('community.channel.actions.prune_description'))
                 ->visible(function (): bool {
                     $user = auth()->user();
 
@@ -47,12 +47,12 @@ class ListDiscordChannels extends ListRecords
                     );
 
                     Notification::make()
-                        ->title("已清理 {$count} 条已失效频道记录")
+                        ->title(__('community.channel.notifications.pruned', ['count' => $count]))
                         ->success()
                         ->send();
                 }),
             Action::make('syncStructure')
-                ->label('从 Discord 同步频道与身份组')
+                ->label(__('community.channel.actions.sync_structure'))
                 ->icon(Heroicon::OutlinedArrowPath)
                 ->visible(function (): bool {
                     $user = auth()->user();
@@ -65,12 +65,12 @@ class ListDiscordChannels extends ListRecords
                         $channels = $result['channels_synced'] ?? 0;
                         $roles = $result['roles_synced'] ?? 0;
                         Notification::make()
-                            ->title("同步完成（频道 {$channels} 个，身份组 {$roles} 个）")
+                            ->title(__('community.channel.notifications.sync_done', ['channels' => $channels, 'roles' => $roles]))
                             ->success()
                             ->send();
                     } catch (Throwable $exception) {
                         Notification::make()
-                            ->title('同步失败')
+                            ->title(__('community.channel.notifications.sync_failed'))
                             ->body($exception->getMessage())
                             ->danger()
                             ->send();

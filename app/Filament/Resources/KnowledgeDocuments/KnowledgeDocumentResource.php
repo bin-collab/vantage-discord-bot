@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\KnowledgeDocuments;
 
+use App\Enums\AdminNavigationGroup;
 use App\Filament\Resources\KnowledgeDocuments\Pages\CreateKnowledgeDocument;
 use App\Filament\Resources\KnowledgeDocuments\Pages\EditKnowledgeDocument;
 use App\Filament\Resources\KnowledgeDocuments\Pages\ListKnowledgeDocuments;
@@ -36,57 +37,66 @@ class KnowledgeDocumentResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedDocumentText;
 
-    protected static string|UnitEnum|null $navigationGroup = 'AI 助理与 FAQ';
-
-    protected static ?string $navigationLabel = '知识库文档';
-
-    protected static ?string $modelLabel = '知识文档';
-
-    protected static ?string $pluralModelLabel = '知识库文档';
+    protected static string|UnitEnum|null $navigationGroup = AdminNavigationGroup::AiFaq;
 
     protected static ?int $navigationSort = 2;
+
+    public static function getNavigationLabel(): string
+    {
+        return __('ai.document.nav_label');
+    }
+
+    public static function getModelLabel(): string
+    {
+        return __('ai.document.model_label');
+    }
+
+    public static function getPluralModelLabel(): string
+    {
+        return __('ai.document.plural_label');
+    }
 
     public static function form(Schema $schema): Schema
     {
         return $schema
             ->components([
-                Section::make('文档信息')
+                Section::make(__('ai.document.sections.info'))
                     ->columns(2)
                     ->schema([
                         Select::make('knowledge_base_id')
-                            ->label('所属知识库')
+                            ->label(__('ai.document.fields.knowledge_base'))
                             ->relationship('knowledgeBase', 'name')
                             ->required()
                             ->preload(),
                         TextInput::make('title')
-                            ->label('文档标题')
+                            ->label(__('ai.document.fields.title'))
                             ->required()
                             ->maxLength(255),
                         Select::make('file_type')
-                            ->label('内容来源类型')
+                            ->label(__('ai.document.fields.file_type'))
                             ->options([
-                                'manual' => '手动录入 FAQ',
-                                'md' => 'Markdown (.md)',
-                                'txt' => '纯文本 (.txt)',
-                                'docx' => 'Word (.docx)',
-                                'pdf' => 'PDF (.pdf)',
+                                'manual' => __('ai.document.file_types.manual'),
+                                'md' => __('ai.document.file_types.md'),
+                                'txt' => __('ai.document.file_types.txt'),
+                                'docx' => __('ai.document.file_types.docx'),
+                                'pdf' => __('ai.document.file_types.pdf'),
                             ])
                             ->default('manual')
                             ->required(),
                         TextInput::make('version')
-                            ->label('版本号')
+                            ->label(__('ai.document.fields.version'))
                             ->numeric()
                             ->default(1)
                             ->required(),
                         Toggle::make('is_approved')
-                            ->label('已批准对外问答')
-                            ->helperText('只有已批准且完成索引的文档才会用于 AI FAQ 检索回答。')
+                            ->label(__('ai.document.fields.is_approved'))
+                            ->helperText(__('ai.document.fields.is_approved_help'))
                             ->default(true),
                     ]),
-                Section::make('文档正文或文件上传')
+                Section::make(__('ai.document.sections.content'))
                     ->schema([
                         FileUpload::make('file_path')
-                            ->label('上传知识库文件 (TXT / MD / DOCX / PDF)')
+                            ->label(__('ai.document.fields.file_upload'))
                             ->disk('local')
                             ->directory('knowledge-documents')
                             ->acceptedFileTypes([
@@ -126,20 +136,20 @@ class KnowledgeDocumentResource extends Resource
                                     $extracted = app(DocumentChunkerService::class)->extractTextFromPath($absolutePath, $extension);
                                     $set('raw_content', $extracted);
                                     Notification::make()
-                                        ->title('已提取文件正文，可直接预览或补充编辑')
+                                        ->title(__('ai.document.notifications.extracted'))
                                         ->success()
                                         ->send();
                                 } catch (Throwable $exception) {
                                     Notification::make()
-                                        ->title('文件文本提取失败')
+                                        ->title(__('ai.document.notifications.extract_failed'))
                                         ->body($exception->getMessage())
                                         ->warning()
                                         ->send();
                                 }
                             }),
                         Textarea::make('raw_content')
-                            ->label('FAQ / 文档正文 (可直接粘贴或编辑)')
-                            ->helperText('上传文件后会自动提取正文到此框中；你可以在此直接补充或修改文字，保存时将以本框内容为准进行索引。')
+                            ->label(__('ai.document.fields.raw_content'))
+                            ->helperText(__('ai.document.fields.raw_content_help'))
                             ->rows(10),
                     ]),
             ]);
@@ -151,20 +161,20 @@ class KnowledgeDocumentResource extends Resource
             ->defaultSort('id', 'desc')
             ->columns([
                 TextColumn::make('title')
-                    ->label('标题')
+                    ->label(__('ai.document.fields.title_short'))
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('knowledgeBase.name')
-                    ->label('知识库')
+                    ->label(__('ai.document.fields.knowledge_base_short'))
                     ->badge(),
                 TextColumn::make('file_type')
-                    ->label('类型')
+                    ->label(__('ai.document.fields.type_short'))
                     ->badge(),
                 TextColumn::make('chunks_count')
-                    ->label('分片数')
+                    ->label(__('ai.document.fields.chunks_count'))
                     ->counts('chunks'),
                 TextColumn::make('processing_status')
-                    ->label('索引状态')
+                    ->label(__('ai.document.fields.processing_status'))
                     ->badge()
                     ->color(fn (string $state): string => match ($state) {
                         'indexed' => 'success',
@@ -172,28 +182,28 @@ class KnowledgeDocumentResource extends Resource
                         default => 'warning',
                     }),
                 IconColumn::make('is_approved')
-                    ->label('已批准')
+                    ->label(__('ai.document.fields.approved_short'))
                     ->boolean(),
                 TextColumn::make('updated_at')
-                    ->label('更新时间')
+                    ->label(__('ai.document.fields.updated_at'))
                     ->dateTime('Y-m-d H:i')
                     ->sortable(),
             ])
             ->filters([
                 TernaryFilter::make('is_approved')
-                    ->label('批准状态'),
+                    ->label(__('ai.document.fields.approved_filter')),
             ])
             ->recordActions([
                 Action::make('reindex')
-                    ->label('重新索引')
+                    ->label(__('ai.document.actions.reindex'))
                     ->icon(Heroicon::OutlinedArrowPath)
                     ->visible(fn (KnowledgeDocument $record): bool => auth()->user()?->can('update', $record) ?? false)
                     ->action(function (KnowledgeDocument $record): void {
                         try {
                             $chunks = app(DocumentChunkerService::class)->indexDocument($record);
-                            Notification::make()->title("索引成功（生成 {$chunks} 个知识片段）")->success()->send();
+                            Notification::make()->title(__('ai.document.notifications.reindexed', ['count' => $chunks]))->success()->send();
                         } catch (Throwable $exception) {
-                            Notification::make()->title('索引失败')->body($exception->getMessage())->danger()->send();
+                            Notification::make()->title(__('ai.document.notifications.reindex_failed'))->body($exception->getMessage())->danger()->send();
                         }
                     }),
                 EditAction::make(),

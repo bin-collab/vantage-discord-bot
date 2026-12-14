@@ -20,7 +20,7 @@ class ViewMonthlyReport extends ViewRecord
     {
         return [
             Action::make('refreshReport')
-                ->label('刷新最新数据')
+                ->label(__('analytics.monthly.actions.refresh_report'))
                 ->icon(Heroicon::OutlinedArrowPath)
                 ->visible(function (): bool {
                     $user = auth()->user();
@@ -60,10 +60,10 @@ class ViewMonthlyReport extends ViewRecord
                         'generated_at',
                     ]);
 
-                    Notification::make()->title('月度报告数据已刷新')->success()->send();
+                    Notification::make()->title(__('analytics.monthly.notifications.refreshed'))->success()->send();
                 }),
             Action::make('exportCsv')
-                ->label('导出 CSV (Excel)')
+                ->label(__('analytics.monthly.actions.export_csv_excel'))
                 ->icon(Heroicon::OutlinedArrowDownTray)
                 ->visible(function (): bool {
                     $user = auth()->user();
@@ -86,7 +86,7 @@ class ViewMonthlyReport extends ViewRecord
                     );
                 }),
             Action::make('exportMarkdown')
-                ->label('导出报告 (Markdown)')
+                ->label(__('analytics.monthly.actions.export_markdown'))
                 ->icon(Heroicon::OutlinedDocumentText)
                 ->visible(function (): bool {
                     $user = auth()->user();

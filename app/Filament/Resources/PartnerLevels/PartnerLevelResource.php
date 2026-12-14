@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\PartnerLevels;
 
+use App\Enums\AdminNavigationGroup;
 use App\Filament\Resources\PartnerLevels\Pages\CreatePartnerLevel;
 use App\Filament\Resources\PartnerLevels\Pages\EditPartnerLevel;
 use App\Filament\Resources\PartnerLevels\Pages\ListPartnerLevels;
@@ -30,59 +31,68 @@ class PartnerLevelResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedTag;
 
-    protected static string|UnitEnum|null $navigationGroup = '成员管理';
-
-    protected static ?string $navigationLabel = '等级与身份组映射';
-
-    protected static ?string $modelLabel = '成员等级';
-
-    protected static ?string $pluralModelLabel = '成员等级';
+    protected static string|UnitEnum|null $navigationGroup = AdminNavigationGroup::Members;
 
     protected static ?int $navigationSort = 2;
+
+    public static function getNavigationLabel(): string
+    {
+        return __('members.level.nav_label');
+    }
+
+    public static function getModelLabel(): string
+    {
+        return __('members.level.model_label');
+    }
+
+    public static function getPluralModelLabel(): string
+    {
+        return __('members.level.plural_label');
+    }
 
     public static function form(Schema $schema): Schema
     {
         return $schema
             ->components([
-                Section::make('等级定义')
+                Section::make(__('members.level.sections.definition'))
                     ->columns(2)
                     ->schema([
                         TextInput::make('name')
-                            ->label('等级名称')
+                            ->label(__('members.level.fields.name'))
                             ->required()
                             ->maxLength(255),
                         TextInput::make('code')
-                            ->label('等级代码')
+                            ->label(__('members.level.fields.code'))
                             ->required()
                             ->unique(ignoreRecord: true)
                             ->maxLength(32),
                         TextInput::make('sort_order')
-                            ->label('排序值')
+                            ->label(__('members.level.fields.sort_order'))
                             ->numeric()
                             ->default(0),
                         Toggle::make('is_active')
-                            ->label('启用')
+                            ->label(__('members.level.fields.is_active'))
                             ->default(true),
                         Textarea::make('description')
-                            ->label('说明')
+                            ->label(__('members.level.fields.description'))
                             ->columnSpanFull()
                             ->rows(2),
                     ]),
-                Section::make('Discord 身份组映射')
-                    ->description('设置该等级在 Discord 服务器对应的身份组，变更成员等级时会自动同步这些身份组。')
+                Section::make(__('members.level.sections.role_mappings'))
+                    ->description(__('members.level.sections.role_mappings_desc'))
                     ->schema([
                         Repeater::make('roleMappings')
-                            ->label('映射列表')
+                            ->label(__('members.level.fields.mappings'))
                             ->relationship()
                             ->columns(3)
                             ->schema([
                                 Select::make('server_id')
-                                    ->label('Discord 服务器')
+                                    ->label(__('members.level.fields.server'))
                                     ->relationship('server', 'name')
                                     ->required()
                                     ->preload(),
                                 Select::make('discord_role_id')
-                                    ->label('Discord 身份组')
+                                    ->label(__('members.level.fields.discord_role'))
                                     ->options(fn (): array => DiscordRole::query()
                                         ->where('is_active', true)
                                         ->orderByDesc('position')
@@ -91,7 +101,7 @@ class PartnerLevelResource extends Resource
                                     ->searchable()
                                     ->required(),
                                 Toggle::make('is_primary')
-                                    ->label('主等级身份组')
+                                    ->label(__('members.level.fields.is_primary'))
                                     ->default(true),
                             ]),
                     ]),
@@ -104,31 +114,31 @@ class PartnerLevelResource extends Resource
             ->defaultSort('sort_order')
             ->columns([
                 TextColumn::make('name')
-                    ->label('等级名称')
+                    ->label(__('members.level.fields.name'))
                     ->sortable()
                     ->searchable(),
                 TextColumn::make('code')
-                    ->label('代码')
+                    ->label(__('members.level.fields.code_short'))
                     ->badge(),
                 TextColumn::make('roleMappings.discordRole.name')
-                    ->label('映射 Discord Role')
+                    ->label(__('members.level.fields.mapped_role'))
                     ->badge()
-                    ->placeholder('未映射'),
+                    ->placeholder(__('members.level.fields.unmapped')),
                 TextColumn::make('partners_count')
-                    ->label('成员数')
+                    ->label(__('members.level.fields.partners_count'))
                     ->counts('partners')
                     ->sortable(),
                 TextColumn::make('sort_order')
-                    ->label('排序')
+                    ->label(__('members.level.fields.sort_short'))
                     ->sortable(),
                 IconColumn::make('is_active')
-                    ->label('启用')
+                    ->label(__('members.level.fields.is_active'))
                     ->boolean(),
             ])
             ->recordActions([
                 EditAction::make(),
                 DeleteAction::make()
-                    ->modalDescription('删除后将清除该等级的身份组映射与频道访问规则，已关联成员的等级将置空（不会删除 Discord 服务器中的身份组）。'),
+                    ->modalDescription(__('members.level.actions.delete_description')),
             ]);
     }
 

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\MonthlyReports;
 
+use App\Enums\AdminNavigationGroup;
 use App\Filament\Resources\MonthlyReports\Pages\ListMonthlyReports;
 use App\Filament\Resources\MonthlyReports\Pages\ViewMonthlyReport;
 use App\Models\MonthlyReport;
@@ -26,15 +27,24 @@ class MonthlyReportResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedChartBarSquare;
 
-    protected static string|UnitEnum|null $navigationGroup = '数据报表';
-
-    protected static ?string $navigationLabel = '月度运营报告';
-
-    protected static ?string $modelLabel = '月度报告';
-
-    protected static ?string $pluralModelLabel = '月度运营报告';
+    protected static string|UnitEnum|null $navigationGroup = AdminNavigationGroup::Analytics;
 
     protected static ?int $navigationSort = 1;
+
+    public static function getNavigationLabel(): string
+    {
+        return __('analytics.monthly.nav_label');
+    }
+
+    public static function getModelLabel(): string
+    {
+        return __('analytics.monthly.model_label');
+    }
+
+    public static function getPluralModelLabel(): string
+    {
+        return __('analytics.monthly.plural_label');
+    }
 
     public static function canCreate(): bool
     {
@@ -45,60 +55,60 @@ class MonthlyReportResource extends Resource
     {
         return $schema
             ->components([
-                Section::make('核心月度运营指标')
+                Section::make(__('analytics.monthly.sections.core_metrics'))
                     ->columns(4)
                     ->schema([
                         TextEntry::make('report_month')
-                            ->label('报告月份')
+                            ->label(__('analytics.monthly.fields.report_month'))
                             ->badge(),
                         TextEntry::make('mau')
-                            ->label('月活跃成员 (MAU)'),
+                            ->label(__('analytics.monthly.fields.mau_full')),
                         TextEntry::make('avg_dau')
-                            ->label('日均活跃 (Avg DAU)'),
+                            ->label(__('analytics.monthly.fields.avg_dau')),
                         TextEntry::make('new_members')
-                            ->label('新增成员数'),
+                            ->label(__('analytics.monthly.fields.new_members')),
                         TextEntry::make('messages_count')
-                            ->label('消息总量'),
+                            ->label(__('analytics.monthly.fields.messages_count')),
                         TextEntry::make('avg_first_response_minutes')
-                            ->label('平均首次回复 (分钟)')
+                            ->label(__('analytics.monthly.fields.avg_first_response_full'))
                             ->placeholder('-'),
                         TextEntry::make('avg_resolution_minutes')
-                            ->label('平均解决时长 (分钟)')
+                            ->label(__('analytics.monthly.fields.avg_resolution_minutes'))
                             ->placeholder('-'),
                         TextEntry::make('moderation_events_count')
-                            ->label('风控拦截事件'),
+                            ->label(__('analytics.monthly.fields.moderation_events_count')),
                     ]),
-                Section::make('AI 支援与 Webinar 成效')
+                Section::make(__('analytics.monthly.sections.ai_webinar'))
                     ->columns(3)
                     ->schema([
                         TextEntry::make('ai_questions_count')
-                            ->label('AI FAQ 问答量'),
+                            ->label(__('analytics.monthly.fields.ai_questions_full')),
                         TextEntry::make('ai_escalation_rate')
-                            ->label('AI 转人工率')
+                            ->label(__('analytics.monthly.fields.ai_escalation_rate'))
                             ->formatStateUsing(fn (?float $state): string => $state !== null ? "{$state}%" : '-'),
                         TextEntry::make('webinars_count')
-                            ->label('Webinar 场次'),
+                            ->label(__('analytics.monthly.fields.webinars_count')),
                         TextEntry::make('webinar_registrations_count')
-                            ->label('报名人次'),
+                            ->label(__('analytics.monthly.fields.webinar_registrations_count')),
                         TextEntry::make('webinar_attendances_count')
-                            ->label('实际出席人次'),
+                            ->label(__('analytics.monthly.fields.webinar_attendances_count')),
                         TextEntry::make('webinar_attendance_rate')
-                            ->label('出席率')
+                            ->label(__('analytics.monthly.fields.webinar_attendance_rate'))
                             ->formatStateUsing(fn (?float $state): string => $state !== null ? "{$state}%" : '-'),
                     ]),
-                Section::make('热门 FAQ 与频道分布')
+                Section::make(__('analytics.monthly.sections.breakdown'))
                     ->columns(3)
                     ->schema([
                         TextEntry::make('top_faqs_json')
-                            ->label('Top 命中 FAQ')
+                            ->label(__('analytics.monthly.fields.top_faqs'))
                             ->formatStateUsing(fn (mixed $state): string => $state ? json_encode($state, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) : '-')
                             ->prose(),
                         TextEntry::make('unresolved_questions_json')
-                            ->label('未命中待补充问题')
+                            ->label(__('analytics.monthly.fields.unresolved_questions'))
                             ->formatStateUsing(fn (mixed $state): string => $state ? json_encode($state, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) : '-')
                             ->prose(),
                         TextEntry::make('channel_breakdown_json')
-                            ->label('频道消息分布')
+                            ->label(__('analytics.monthly.fields.channel_breakdown'))
                             ->formatStateUsing(fn (mixed $state): string => $state ? json_encode($state, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) : '-')
                             ->prose(),
                     ]),
@@ -111,32 +121,32 @@ class MonthlyReportResource extends Resource
             ->defaultSort('report_month', 'desc')
             ->columns([
                 TextColumn::make('report_month')
-                    ->label('月份')
+                    ->label(__('analytics.monthly.fields.month_short'))
                     ->badge()
                     ->sortable(),
                 TextColumn::make('mau')
-                    ->label('MAU')
+                    ->label(__('analytics.monthly.fields.mau'))
                     ->sortable(),
                 TextColumn::make('messages_count')
-                    ->label('消息总量')
+                    ->label(__('analytics.monthly.fields.messages_count'))
                     ->sortable(),
                 TextColumn::make('avg_first_response_minutes')
-                    ->label('平均首次回复(分)')
+                    ->label(__('analytics.monthly.fields.avg_first_response_short'))
                     ->placeholder('-'),
                 TextColumn::make('ai_questions_count')
-                    ->label('AI 问答量'),
+                    ->label(__('analytics.monthly.fields.ai_questions_short')),
                 TextColumn::make('webinar_attendance_rate')
-                    ->label('Webinar 出席率')
+                    ->label(__('analytics.monthly.fields.webinar_attendance_rate_full'))
                     ->formatStateUsing(fn (?float $state): string => $state !== null ? "{$state}%" : '-'),
                 TextColumn::make('generated_at')
-                    ->label('生成时间')
+                    ->label(__('analytics.monthly.fields.generated_at'))
                     ->dateTime('Y-m-d H:i')
                     ->sortable(),
             ])
             ->recordActions([
                 ViewAction::make(),
                 Action::make('exportCsv')
-                    ->label('导出 CSV')
+                    ->label(__('analytics.monthly.actions.export_csv'))
                     ->icon(Heroicon::OutlinedArrowDownTray)
                     ->visible(function (): bool {
                         $user = auth()->user();

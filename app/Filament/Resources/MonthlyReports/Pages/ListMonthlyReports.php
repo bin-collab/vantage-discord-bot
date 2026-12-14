@@ -19,7 +19,7 @@ class ListMonthlyReports extends ListRecords
     {
         return [
             Action::make('generateReport')
-                ->label('生成 / 刷新月度报告')
+                ->label(__('analytics.monthly.actions.generate_report'))
                 ->icon(Heroicon::OutlinedDocumentChartBar)
                 ->visible(function (): bool {
                     $user = auth()->user();
@@ -31,7 +31,7 @@ class ListMonthlyReports extends ListRecords
                 ])
                 ->schema([
                     TextInput::make('month')
-                        ->label('统计月份 (YYYY-MM)')
+                        ->label(__('analytics.monthly.fields.month_input'))
                         ->required()
                         ->regex('/^\d{4}-\d{2}$/'),
                 ])
@@ -44,7 +44,10 @@ class ListMonthlyReports extends ListRecords
                     );
 
                     Notification::make()
-                        ->title("已生成 {$report->report_month} 月度运营报告（MAU: {$report->mau}）")
+                        ->title(__('analytics.monthly.notifications.generated', [
+                            'month' => $report->report_month,
+                            'mau' => $report->mau,
+                        ]))
                         ->success()
                         ->send();
                 }),

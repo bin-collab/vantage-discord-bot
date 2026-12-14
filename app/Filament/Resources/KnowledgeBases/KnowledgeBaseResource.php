@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\KnowledgeBases;
 
+use App\Enums\AdminNavigationGroup;
 use App\Filament\Resources\KnowledgeBases\Pages\CreateKnowledgeBase;
 use App\Filament\Resources\KnowledgeBases\Pages\EditKnowledgeBase;
 use App\Filament\Resources\KnowledgeBases\Pages\ListKnowledgeBases;
@@ -27,32 +28,41 @@ class KnowledgeBaseResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBookOpen;
 
-    protected static string|UnitEnum|null $navigationGroup = 'AI 助理与 FAQ';
-
-    protected static ?string $navigationLabel = 'FAQ 知识库';
-
-    protected static ?string $modelLabel = '知识库';
-
-    protected static ?string $pluralModelLabel = 'FAQ 知识库';
+    protected static string|UnitEnum|null $navigationGroup = AdminNavigationGroup::AiFaq;
 
     protected static ?int $navigationSort = 1;
+
+    public static function getNavigationLabel(): string
+    {
+        return __('ai.knowledge_base.nav_label');
+    }
+
+    public static function getModelLabel(): string
+    {
+        return __('ai.knowledge_base.model_label');
+    }
+
+    public static function getPluralModelLabel(): string
+    {
+        return __('ai.knowledge_base.plural_label');
+    }
 
     public static function form(Schema $schema): Schema
     {
         return $schema
             ->components([
-                Section::make('知识库设置')
+                Section::make(__('ai.knowledge_base.sections.settings'))
                     ->columns(2)
                     ->schema([
                         TextInput::make('name')
-                            ->label('名称')
+                            ->label(__('ai.knowledge_base.fields.name'))
                             ->required()
                             ->maxLength(255),
                         Toggle::make('is_active')
-                            ->label('启用')
+                            ->label(__('ai.knowledge_base.fields.is_active'))
                             ->default(true),
                         Textarea::make('description')
-                            ->label('描述')
+                            ->label(__('ai.knowledge_base.fields.description'))
                             ->columnSpanFull()
                             ->rows(2),
                     ]),
@@ -64,14 +74,14 @@ class KnowledgeBaseResource extends Resource
         return $table
             ->columns([
                 TextColumn::make('name')
-                    ->label('名称')
+                    ->label(__('ai.knowledge_base.fields.name'))
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('documents_count')
-                    ->label('文档数')
+                    ->label(__('ai.knowledge_base.fields.documents_count'))
                     ->counts('documents'),
                 IconColumn::make('is_active')
-                    ->label('启用')
+                    ->label(__('ai.knowledge_base.fields.is_active'))
                     ->boolean(),
             ])
             ->recordActions([

@@ -27,9 +27,9 @@ class CreateKnowledgeDocument extends CreateRecord
 
         try {
             $count = app(DocumentChunkerService::class)->indexDocument($record);
-            Notification::make()->title("已创建并索引 {$count} 个片段")->success()->send();
+            Notification::make()->title(__('ai.document.notifications.created_indexed', ['count' => $count]))->success()->send();
         } catch (Throwable $exception) {
-            Notification::make()->title('文档已保存，但自动索引失败')->body($exception->getMessage())->warning()->send();
+            Notification::make()->title(__('ai.document.notifications.saved_auto_index_failed'))->body($exception->getMessage())->warning()->send();
         }
     }
 }

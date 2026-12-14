@@ -34,7 +34,7 @@ class EditDiscordChannel extends EditRecord
             return app(DiscordSyncService::class)->updateDiscordChannel($channel, $data, $actor);
         } catch (Throwable $exception) {
             Notification::make()
-                ->title('更新 Discord 频道失败')
+                ->title(__('community.channel.notifications.update_failed'))
                 ->body($exception->getMessage())
                 ->danger()
                 ->send();
@@ -51,7 +51,7 @@ class EditDiscordChannel extends EditRecord
         $record = $this->record;
 
         if (! $record->accessRules()->exists()) {
-            Notification::make()->title('频道信息已同步更新至 Discord')->success()->send();
+            Notification::make()->title(__('community.channel.notifications.updated_synced'))->success()->send();
 
             return;
         }
@@ -61,9 +61,9 @@ class EditDiscordChannel extends EditRecord
 
         try {
             app(DiscordSyncService::class)->syncChannelPermissions($record, $actor);
-            Notification::make()->title('频道信息与权限规则已同步至 Discord')->success()->send();
+            Notification::make()->title(__('community.channel.notifications.updated_with_permissions'))->success()->send();
         } catch (Throwable $exception) {
-            Notification::make()->title('频道已保存，但权限规则推送 Discord 失败')->body($exception->getMessage())->warning()->send();
+            Notification::make()->title(__('community.channel.notifications.saved_permissions_failed'))->body($exception->getMessage())->warning()->send();
         }
     }
 }

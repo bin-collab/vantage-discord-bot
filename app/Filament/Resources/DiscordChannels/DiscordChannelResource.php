@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\DiscordChannels;
 
+use App\Enums\AdminNavigationGroup;
 use App\Enums\ChannelAccessMode;
 use App\Filament\Resources\DiscordChannels\Pages\CreateDiscordChannel;
 use App\Filament\Resources\DiscordChannels\Pages\EditDiscordChannel;
@@ -40,35 +41,44 @@ class DiscordChannelResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedHashtag;
 
-    protected static string|UnitEnum|null $navigationGroup = '社群与频道管理';
-
-    protected static ?string $navigationLabel = '频道与访问权限';
-
-    protected static ?string $modelLabel = 'Discord 频道';
-
-    protected static ?string $pluralModelLabel = 'Discord 频道';
+    protected static string|UnitEnum|null $navigationGroup = AdminNavigationGroup::Community;
 
     protected static ?int $navigationSort = 1;
+
+    public static function getNavigationLabel(): string
+    {
+        return __('community.channel.nav_label');
+    }
+
+    public static function getModelLabel(): string
+    {
+        return __('community.channel.model_label');
+    }
+
+    public static function getPluralModelLabel(): string
+    {
+        return __('community.channel.plural_label');
+    }
 
     public static function form(Schema $schema): Schema
     {
         return $schema
             ->components([
-                Section::make('频道信息（同步至 Discord 服务器）')
+                Section::make(__('community.channel.sections.info'))
                     ->columns(2)
                     ->schema([
                         TextInput::make('name')
-                            ->label('频道名称')
+                            ->label(__('community.channel.fields.name'))
                             ->required()
                             ->maxLength(100),
                         Select::make('channel_type')
-                            ->label('频道类型')
+                            ->label(__('community.channel.fields.channel_type'))
                             ->options([
-                                'text' => '文字频道 (Text)',
-                                'voice' => '语音频道 (Voice)',
-                                'announcement' => '公告频道 (Announcement)',
-                                'category' => '分类 (Category)',
-                                'forum' => '论坛频道 (Forum)',
+                                'text' => __('community.channel.types.text_full'),
+                                'voice' => __('community.channel.types.voice_full'),
+                                'announcement' => __('community.channel.types.announcement_full'),
+                                'category' => __('community.channel.types.category_full'),
+                                'forum' => __('community.channel.types.forum_full'),
                             ])
                             ->default('text')
                             ->required()
@@ -76,7 +86,7 @@ class DiscordChannelResource extends Resource
                             ->dehydrated(fn (string $operation): bool => $operation === 'create')
                             ->live(),
                         Select::make('parent_id')
-                            ->label('所属分类（可选）')
+                            ->label(__('community.channel.fields.parent_id_optional'))
                             ->options(function (?DiscordChannel $record): array {
                                 $serverId = $record?->server_id ?? DiscordServer::query()->where('is_active', true)->value('id');
 
@@ -92,32 +102,32 @@ class DiscordChannelResource extends Resource
                             ->nullable()
                             ->visible(fn ($get): bool => $get('channel_type') !== 'category'),
                         TextInput::make('channel_id')
-                            ->label('Discord Channel ID')
+                            ->label(__('community.channel.fields.channel_id'))
                             ->disabled()
                             ->dehydrated(false)
                             ->visibleOn('edit'),
                         Textarea::make('topic')
-                            ->label('频道简介 / 主题')
+                            ->label(__('community.channel.fields.topic'))
                             ->rows(2)
                             ->maxLength(1024)
                             ->columnSpanFull()
                             ->visible(fn ($get): bool => in_array($get('channel_type'), ['text', 'announcement', 'forum'], true)),
                     ]),
-                Section::make('成员等级访问矩阵')
-                    ->description('配置各等级合作伙伴对该频道的访问权限，保存后将推送至 Discord 频道权限覆盖规则。')
+                Section::make(__('community.channel.sections.access_matrix'))
+                    ->description(__('community.channel.sections.access_matrix_desc'))
                     ->visibleOn('edit')
                     ->schema([
                         Repeater::make('accessRules')
-                            ->label('等级权限规则')
+                            ->label(__('community.channel.fields.access_rules'))
                             ->relationship()
                             ->columns(2)
                             ->schema([
                                 Select::make('partner_level_id')
-                                    ->label('成员等级')
+                                    ->label(__('community.channel.fields.member_level'))
                                     ->options(fn (): array => PartnerLevel::query()->where('is_active', true)->orderBy('sort_order')->pluck('name', 'id')->all())
                                     ->required(),
                                 Select::make('access_mode')
-                                    ->label('访问权限')
+                                    ->label(__('community.channel.fields.access_mode'))
                                     ->options(collect(ChannelAccessMode::cases())->mapWithKeys(
                                         fn (ChannelAccessMode $mode): array => [$mode->value => $mode->label()],
                                     ))
@@ -141,7 +151,7 @@ class DiscordChannelResource extends Resource
             ->defaultPaginationPageOption(50)
             ->columns([
                 TextColumn::make('name')
-                    ->label('频道名称')
+                    ->label(__('community.channel.fields.name'))
                     ->formatStateUsing(function (string $state, DiscordChannel $record): string {
                         if ($record->channel_type === 'category') {
                             return "📁 {$state}";
@@ -162,23 +172,25 @@ class DiscordChannelResource extends Resource
                     ->color(fn (DiscordChannel $record): ?string => $record->channel_type === 'category' ? 'warning' : null)
                     ->searchable(),
                 TextColumn::make('parent.name')
-                    ->label('所属分类')
+                    ->label(__('community.channel.fields.parent'))
                     ->badge()
                     ->color('gray')
-                    ->placeholder(fn (DiscordChannel $record): string => $record->channel_type === 'category' ? '分类目录' : '未分类'),
+                    ->placeholder(fn (DiscordChannel $record): string => $record->channel_type === 'category'
+                        ? __('community.channel.fields.category_root')
+                        : __('community.channel.fields.uncategorized')),
                 TextColumn::make('channel_id')
-                    ->label('Channel ID')
+                    ->label(__('community.channel.fields.channel_id_short'))
                     ->copyable()
                     ->searchable(),
                 TextColumn::make('channel_type')
-                    ->label('类型')
+                    ->label(__('community.channel.fields.type_short'))
                     ->badge()
                     ->formatStateUsing(fn (string $state): string => match ($state) {
-                        'category' => '分类',
-                        'text' => '文字频道',
-                        'announcement' => '公告频道',
-                        'voice' => '语音频道',
-                        'forum' => '论坛频道',
+                        'category' => __('community.channel.types.category'),
+                        'text' => __('community.channel.types.text'),
+                        'announcement' => __('community.channel.types.announcement'),
+                        'voice' => __('community.channel.types.voice'),
+                        'forum' => __('community.channel.types.forum'),
                         default => $state,
                     })
                     ->color(fn (string $state): string => match ($state) {
@@ -188,25 +200,25 @@ class DiscordChannelResource extends Resource
                         default => 'info',
                     }),
                 TextColumn::make('access_rules_count')
-                    ->label('已配规则数')
+                    ->label(__('community.channel.fields.access_rules_count'))
                     ->counts('accessRules'),
                 IconColumn::make('is_active')
-                    ->label('存在')
+                    ->label(__('community.channel.fields.is_active'))
                     ->boolean(),
                 TextColumn::make('synced_at')
-                    ->label('最后同步')
+                    ->label(__('community.channel.fields.synced_at'))
                     ->dateTime('Y-m-d H:i')
                     ->sortable(),
             ])
             ->filters([
                 TernaryFilter::make('is_active')
-                    ->label('存在状态')
-                    ->placeholder('全部频道')
-                    ->trueLabel('仅现存频道')
-                    ->falseLabel('仅已失效频道')
+                    ->label(__('community.channel.fields.active_filter'))
+                    ->placeholder(__('community.channel.fields.active_all'))
+                    ->trueLabel(__('community.channel.fields.active_true'))
+                    ->falseLabel(__('community.channel.fields.active_false'))
                     ->default(true),
                 SelectFilter::make('parent_id')
-                    ->label('所属分类')
+                    ->label(__('community.channel.fields.parent'))
                     ->options(fn (): array => DiscordChannel::query()
                         ->where('is_active', true)
                         ->where('channel_type', 'category')
@@ -215,18 +227,18 @@ class DiscordChannelResource extends Resource
                         ->all())
                     ->searchable(),
                 SelectFilter::make('channel_type')
-                    ->label('频道类型')
+                    ->label(__('community.channel.fields.channel_type'))
                     ->options([
-                        'category' => '分类 (Category)',
-                        'text' => '文字频道',
-                        'announcement' => '公告频道',
-                        'voice' => '语音频道',
-                        'forum' => '论坛频道',
+                        'category' => __('community.channel.types.category_full'),
+                        'text' => __('community.channel.types.text'),
+                        'announcement' => __('community.channel.types.announcement'),
+                        'voice' => __('community.channel.types.voice'),
+                        'forum' => __('community.channel.types.forum'),
                     ]),
             ])
             ->recordActions([
                 Action::make('syncPermissions')
-                    ->label('推送权限')
+                    ->label(__('community.channel.actions.push_permissions'))
                     ->icon(Heroicon::OutlinedLockClosed)
                     ->visible(fn (DiscordChannel $record): bool => (auth()->user()?->can('update', $record) ?? false) && $record->accessRules()->exists())
                     ->action(function (DiscordChannel $record): void {
@@ -234,9 +246,9 @@ class DiscordChannelResource extends Resource
                         $actor = auth()->user();
                         try {
                             app(DiscordSyncService::class)->syncChannelPermissions($record, $actor);
-                            Notification::make()->title('频道权限已推送至 Discord')->success()->send();
+                            Notification::make()->title(__('community.channel.notifications.permissions_pushed'))->success()->send();
                         } catch (Throwable $exception) {
-                            Notification::make()->title('推送失败')->body($exception->getMessage())->danger()->send();
+                            Notification::make()->title(__('community.channel.notifications.push_failed'))->body($exception->getMessage())->danger()->send();
                         }
                     }),
                 EditAction::make(),
@@ -248,8 +260,8 @@ class DiscordChannelResource extends Resource
     {
         return $action
             ->requiresConfirmation()
-            ->modalHeading('删除 Discord 频道')
-            ->modalDescription('将同步从 Discord 服务器删除该频道并移除后台记录（若该频道已在 Discord 失效，则仅清理本地记录）。')
+            ->modalHeading(__('community.channel.actions.delete_heading'))
+            ->modalDescription(__('community.channel.actions.delete_description'))
             ->using(function (DiscordChannel $record): bool {
                 /** @var User|null $actor */
                 $actor = auth()->user();
@@ -259,7 +271,7 @@ class DiscordChannelResource extends Resource
                     return true;
                 } catch (Throwable $exception) {
                     Notification::make()
-                        ->title('删除频道失败')
+                        ->title(__('community.channel.notifications.delete_failed'))
                         ->body($exception->getMessage())
                         ->danger()
                         ->send();

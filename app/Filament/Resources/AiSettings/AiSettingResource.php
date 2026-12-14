@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\AiSettings;
 
+use App\Enums\AdminNavigationGroup;
 use App\Filament\Resources\AiSettings\Pages\EditAiSetting;
 use App\Filament\Resources\AiSettings\Pages\ListAiSettings;
 use App\Models\AiSetting;
@@ -32,15 +33,24 @@ class AiSettingResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCpuChip;
 
-    protected static string|UnitEnum|null $navigationGroup = 'AI 助理与 FAQ';
-
-    protected static ?string $navigationLabel = 'AI 模型配置';
-
-    protected static ?string $modelLabel = 'AI 配置';
-
-    protected static ?string $pluralModelLabel = 'AI 模型配置';
+    protected static string|UnitEnum|null $navigationGroup = AdminNavigationGroup::AiFaq;
 
     protected static ?int $navigationSort = 3;
+
+    public static function getNavigationLabel(): string
+    {
+        return __('ai.setting.nav_label');
+    }
+
+    public static function getModelLabel(): string
+    {
+        return __('ai.setting.model_label');
+    }
+
+    public static function getPluralModelLabel(): string
+    {
+        return __('ai.setting.plural_label');
+    }
 
     public static function canCreate(): bool
     {
@@ -51,52 +61,52 @@ class AiSettingResource extends Resource
     {
         return $schema
             ->components([
-                Section::make('OpenAI 兼容接口配置')
+                Section::make(__('ai.setting.sections.provider'))
                     ->columns(2)
                     ->schema([
                         TextInput::make('provider_name')
-                            ->label('服务商名称')
+                            ->label(__('ai.setting.fields.provider_name'))
                             ->required()
                             ->maxLength(64),
                         TextInput::make('base_url')
-                            ->label('API Base URL')
+                            ->label(__('ai.setting.fields.base_url'))
                             ->url()
                             ->required(),
                         TextInput::make('model')
-                            ->label('模型名称')
+                            ->label(__('ai.setting.fields.model'))
                             ->required()
                             ->maxLength(128),
                         TextInput::make('api_key_encrypted')
-                            ->label('API Key (加密保存，留空表示沿用现有/环境变量密钥)')
+                            ->label(__('ai.setting.fields.api_key'))
                             ->password()
                             ->dehydrated(fn (?string $state): bool => filled($state)),
                         Toggle::make('is_enabled')
-                            ->label('启用 AI 生成回复')
+                            ->label(__('ai.setting.fields.is_enabled'))
                             ->default(true),
                         Textarea::make('system_prompt')
-                            ->label('系统提示词 (合规约束)')
+                            ->label(__('ai.setting.fields.system_prompt'))
                             ->columnSpanFull()
                             ->rows(4),
                     ]),
-                Section::make('FAQ 拦截与转人工规则')
-                    ->description('配置 /faq 触发投资建议拦截或自动转人工工单的关键词；留空将使用系统默认规则。')
+                Section::make(__('ai.setting.sections.guard_rules'))
+                    ->description(__('ai.setting.sections.guard_rules_desc'))
                     ->schema([
                         Toggle::make('faq_guard_rules.enable_investment_refusal')
-                            ->label('启用投资建议拦截')
+                            ->label(__('ai.setting.fields.enable_investment_refusal'))
                             ->default(true),
                         Textarea::make('faq_guard_rules.investment_keywords')
-                            ->label('投资建议拦截关键词（逗号或换行分隔，支持 /正则/）')
+                            ->label(__('ai.setting.fields.investment_keywords'))
                             ->rows(2)
-                            ->placeholder('买涨, 买跌, 做多, 做空, 买入建议, 卖出建议, 建仓, 平仓, 止损位, 止盈位, 目标价, 行情分析, 走势预测, 稳赚, 保本, 交易建议, 投资建议, 带单, 喊单'),
+                            ->placeholder(__('ai.setting.fields.investment_keywords_placeholder')),
                         Toggle::make('faq_guard_rules.enable_account_escalation')
-                            ->label('启用敏感问题自动转人工工单')
+                            ->label(__('ai.setting.fields.enable_account_escalation'))
                             ->default(true),
                         Repeater::make('faq_guard_rules.escalation_rules')
-                            ->label('转人工触发规则（留空则使用系统默认规则）')
+                            ->label(__('ai.setting.fields.escalation_rules'))
                             ->columns(2)
                             ->schema([
                                 Select::make('category_code')
-                                    ->label('转入工单分类')
+                                    ->label(__('ai.setting.fields.category_code'))
                                     ->options(fn (): array => TicketCategory::query()
                                         ->where('is_active', true)
                                         ->pluck('name', 'code')
@@ -104,8 +114,8 @@ class AiSettingResource extends Resource
                                     ->searchable()
                                     ->required(),
                                 TextInput::make('keywords')
-                                    ->label('触发关键词（逗号分隔，支持 /正则/）')
-                                    ->placeholder('例如：入金未到账, 出金失败, 提现卡住')
+                                    ->label(__('ai.setting.fields.escalation_keywords'))
+                                    ->placeholder(__('ai.setting.fields.escalation_keywords_placeholder'))
                                     ->required(),
                             ])
                             ->defaultItems(0),
@@ -118,23 +128,23 @@ class AiSettingResource extends Resource
         return $table
             ->columns([
                 TextColumn::make('provider_name')
-                    ->label('服务商'),
+                    ->label(__('ai.setting.fields.provider_short')),
                 TextColumn::make('base_url')
-                    ->label('Base URL'),
+                    ->label(__('ai.setting.fields.base_url_short')),
                 TextColumn::make('model')
-                    ->label('当前模型')
+                    ->label(__('ai.setting.fields.current_model'))
                     ->badge(),
                 IconColumn::make('api_key_encrypted')
-                    ->label('独立密钥')
+                    ->label(__('ai.setting.fields.has_api_key'))
                     ->boolean()
                     ->getStateUsing(fn (AiSetting $record): bool => filled($record->api_key_encrypted) || filled(config('ai.api_key'))),
                 IconColumn::make('is_enabled')
-                    ->label('启用')
+                    ->label(__('ai.setting.fields.enabled_short'))
                     ->boolean(),
             ])
             ->recordActions([
                 Action::make('testConnection')
-                    ->label('测试连通性')
+                    ->label(__('ai.setting.actions.test_connection'))
                     ->icon(Heroicon::OutlinedBolt)
                     ->action(function (): void {
                         try {
@@ -142,13 +152,13 @@ class AiSettingResource extends Resource
                                 ['role' => 'user', 'content' => 'Reply with OK only.'],
                             ], 'Reply with OK.');
                             Notification::make()
-                                ->title("连接成功（模型：{$res['model']}）")
+                                ->title(__('ai.setting.notifications.test_success', ['model' => $res['model']]))
                                 ->body($res['content'])
                                 ->success()
                                 ->send();
                         } catch (Throwable $exception) {
                             Notification::make()
-                                ->title('连接测试失败')
+                                ->title(__('ai.setting.notifications.test_failed'))
                                 ->body($exception->getMessage())
                                 ->danger()
                                 ->send();

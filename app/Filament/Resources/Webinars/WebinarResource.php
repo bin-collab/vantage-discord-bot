@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Webinars;
 
+use App\Enums\AdminNavigationGroup;
 use App\Enums\WebinarStatus;
 use App\Filament\Resources\Webinars\Pages\CreateWebinar;
 use App\Filament\Resources\Webinars\Pages\EditWebinar;
@@ -31,32 +32,41 @@ class WebinarResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedVideoCamera;
 
-    protected static string|UnitEnum|null $navigationGroup = '内容与活动运营';
-
-    protected static ?string $navigationLabel = '每月网络研讨会';
-
-    protected static ?string $modelLabel = '网络研讨会';
-
-    protected static ?string $pluralModelLabel = '网络研讨会';
+    protected static string|UnitEnum|null $navigationGroup = AdminNavigationGroup::Content;
 
     protected static ?int $navigationSort = 3;
+
+    public static function getNavigationLabel(): string
+    {
+        return __('content.webinar.nav_label');
+    }
+
+    public static function getModelLabel(): string
+    {
+        return __('content.webinar.model_label');
+    }
+
+    public static function getPluralModelLabel(): string
+    {
+        return __('content.webinar.plural_label');
+    }
 
     public static function form(Schema $schema): Schema
     {
         return $schema
             ->components([
-                Section::make('研讨会信息')
+                Section::make(__('content.webinar.sections.info'))
                     ->columns(2)
                     ->schema([
                         TextInput::make('title')
-                            ->label('研讨会主题')
+                            ->label(__('content.webinar.fields.title'))
                             ->required()
                             ->maxLength(255),
                         TextInput::make('speaker')
-                            ->label('主讲人')
+                            ->label(__('content.webinar.fields.speaker'))
                             ->maxLength(255),
                         Select::make('announce_channel_id')
-                            ->label('通知与回顾发布频道')
+                            ->label(__('content.webinar.fields.announce_channel'))
                             ->relationship(
                                 name: 'announceChannel',
                                 titleAttribute: 'name',
@@ -68,38 +78,38 @@ class WebinarResource extends Resource
                             ->preload()
                             ->required(),
                         Select::make('status')
-                            ->label('状态')
+                            ->label(__('content.webinar.fields.status'))
                             ->options(collect(WebinarStatus::cases())->mapWithKeys(
                                 fn (WebinarStatus $status): array => [$status->value => $status->label()],
                             ))
                             ->default(WebinarStatus::Scheduled->value)
                             ->required(),
                         DateTimePicker::make('start_at')
-                            ->label('开始时间')
+                            ->label(__('content.webinar.fields.start_at'))
                             ->seconds(false)
                             ->required(),
                         DateTimePicker::make('end_at')
-                            ->label('结束时间')
+                            ->label(__('content.webinar.fields.end_at'))
                             ->seconds(false),
                         TextInput::make('timezone')
-                            ->label('展示时区')
+                            ->label(__('content.webinar.fields.timezone'))
                             ->default('Asia/Shanghai')
                             ->required(),
                         TextInput::make('meeting_url')
-                            ->label('参会链接')
+                            ->label(__('content.webinar.fields.meeting_url'))
                             ->url(),
                         Textarea::make('description')
-                            ->label('议程介绍')
+                            ->label(__('content.webinar.fields.description'))
                             ->columnSpanFull()
                             ->rows(3),
                     ]),
-                Section::make('会后录影与重点回顾')
+                Section::make(__('content.webinar.sections.recap'))
                     ->schema([
                         TextInput::make('recording_url')
-                            ->label('录影回放链接')
+                            ->label(__('content.webinar.fields.recording_url'))
                             ->url(),
                         Textarea::make('summary')
-                            ->label('重点回顾摘要')
+                            ->label(__('content.webinar.fields.summary'))
                             ->rows(5),
                     ]),
             ]);
@@ -109,36 +119,36 @@ class WebinarResource extends Resource
     {
         return $schema
             ->components([
-                Section::make('研讨会概览')
+                Section::make(__('content.webinar.sections.overview'))
                     ->columns(3)
                     ->schema([
                         TextEntry::make('title')
-                            ->label('主题'),
+                            ->label(__('content.webinar.fields.title_short')),
                         TextEntry::make('speaker')
-                            ->label('主讲人')
+                            ->label(__('content.webinar.fields.speaker'))
                             ->placeholder('-'),
                         TextEntry::make('status')
-                            ->label('状态')
+                            ->label(__('content.webinar.fields.status'))
                             ->badge()
                             ->formatStateUsing(fn (WebinarStatus $state): string => $state->label())
                             ->color(fn (WebinarStatus $state): string => $state->color()),
                         TextEntry::make('start_at')
-                            ->label('开始时间')
+                            ->label(__('content.webinar.fields.start_at'))
                             ->dateTime('Y-m-d H:i'),
                         TextEntry::make('announceChannel.name')
-                            ->label('发布频道')
+                            ->label(__('content.webinar.fields.channel_short'))
                             ->badge(),
                         TextEntry::make('meeting_url')
-                            ->label('参会链接')
+                            ->label(__('content.webinar.fields.meeting_url'))
                             ->placeholder('-'),
                         TextEntry::make('registrations_count')
-                            ->label('报名人数')
+                            ->label(__('content.webinar.fields.registrations_count'))
                             ->state(fn (Webinar $record): int => $record->registrations()->count()),
                         TextEntry::make('attendances_count')
-                            ->label('实际出席人数')
+                            ->label(__('content.webinar.fields.attendances_count'))
                             ->state(fn (Webinar $record): int => $record->attendances()->where('attended', true)->count()),
                         TextEntry::make('attendance_rate')
-                            ->label('出席率')
+                            ->label(__('content.webinar.fields.attendance_rate'))
                             ->state(function (Webinar $record): string {
                                 $reg = $record->registrations()->count();
                                 $att = $record->attendances()->where('attended', true)->count();
@@ -146,14 +156,14 @@ class WebinarResource extends Resource
                                 return $reg > 0 ? round(($att / $reg) * 100, 1).'%' : '-';
                             }),
                         TextEntry::make('recording_url')
-                            ->label('回放录影')
+                            ->label(__('content.webinar.fields.recording_short'))
                             ->columnSpanFull()
-                            ->placeholder('尚未录入'),
+                            ->placeholder(__('content.webinar.fields.not_entered')),
                         TextEntry::make('summary')
-                            ->label('重点回顾')
+                            ->label(__('content.webinar.fields.summary_short'))
                             ->columnSpanFull()
                             ->prose()
-                            ->placeholder('尚未录入'),
+                            ->placeholder(__('content.webinar.fields.not_entered')),
                     ]),
             ]);
     }
@@ -164,24 +174,24 @@ class WebinarResource extends Resource
             ->defaultSort('start_at', 'desc')
             ->columns([
                 TextColumn::make('title')
-                    ->label('主题')
+                    ->label(__('content.webinar.fields.title_short'))
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('speaker')
-                    ->label('主讲人')
+                    ->label(__('content.webinar.fields.speaker'))
                     ->placeholder('-'),
                 TextColumn::make('start_at')
-                    ->label('开始时间')
+                    ->label(__('content.webinar.fields.start_at'))
                     ->dateTime('Y-m-d H:i')
                     ->sortable(),
                 TextColumn::make('registrations_count')
-                    ->label('报名')
+                    ->label(__('content.webinar.fields.registrations_short'))
                     ->counts('registrations'),
                 TextColumn::make('attendances_count')
-                    ->label('出席')
+                    ->label(__('content.webinar.fields.attendances_short'))
                     ->counts('attendances'),
                 TextColumn::make('status')
-                    ->label('状态')
+                    ->label(__('content.webinar.fields.status'))
                     ->badge()
                     ->formatStateUsing(fn (WebinarStatus $state): string => $state->label())
                     ->color(fn (WebinarStatus $state): string => $state->color()),

@@ -1,0 +1,75 @@
+<?php
+
+return [
+    'locale' => [
+        'switch_label' => '切换界面语言',
+    ],
+
+    'nav' => [
+        'groups' => [
+            'members' => '成员管理',
+            'community' => '社群与频道管理',
+            'moderation' => '风控与审核管理',
+            'ai_faq' => 'AI 助理与 FAQ',
+            'content' => '内容与活动运营',
+            'tickets' => '工单管理',
+            'analytics' => '数据报表',
+            'system' => '系统设置与安全审计',
+        ],
+    ],
+
+    'common' => [
+        'enabled' => '启用',
+        'active' => '启用状态',
+        'status' => '状态',
+        'name' => '名称',
+        'code' => '代码',
+        'description' => '说明',
+        'notes' => '备注',
+        'sort_order' => '排序',
+        'sort_value' => '排序值',
+        'created_at' => '创建时间',
+        'updated_at' => '更新时间',
+        'synced_at' => '最后同步',
+        'all' => '全部',
+        'yes' => '是',
+        'no' => '否',
+        'none' => '无',
+        'unassigned' => '未分配',
+        'unset' => '未设置',
+        'system' => '系统',
+        'sync_now' => '立即同步',
+        'sync_failed' => '同步失败',
+        'save_settings' => '保存设置',
+        'saved' => '设置已保存',
+        'operation_failed' => '操作失败',
+        'discord_server' => 'Discord 服务器',
+        'discord_channel' => 'Discord 频道',
+        'discord_role' => 'Discord 身份组',
+        'discord_user_id' => 'Discord 用户 ID',
+    ],
+
+    'widgets' => [
+        'bot_health' => [
+            'no_heartbeat' => '尚未收到 Bot 心跳',
+            'heartbeat_desc' => ':tag · 延迟 :latency · :seconds 秒前上报',
+            'bot_status' => 'Discord Bot 状态',
+            'online' => '在线 (Online)',
+            'offline' => '离线 (Offline)',
+            'active_staff' => '活跃后台员工数',
+            'discord_bound_desc' => '其中 :count 名已绑定 Discord ID',
+            'failed_audits_24h' => '近 24 小时异常审计',
+            'failed_audits_desc' => '登录失败、未授权接口或 Bot 错误告警',
+        ],
+        'operational' => [
+            'active_partners' => '活跃合作伙伴总数',
+            'active_partners_desc' => 'Discord 服务器在籍成员数',
+            'open_tickets' => '待处理工单',
+            'open_tickets_desc' => '按角色权限过滤的未关闭工单',
+            'ai_questions_today' => '今日 AI FAQ 问答',
+            'ai_questions_today_desc' => '基于已批准内部知识库响应',
+            'upcoming_webinars' => '待举行 Webinar',
+            'upcoming_webinars_desc' => '已排程或正在进行中的研讨会',
+        ],
+    ],
+];

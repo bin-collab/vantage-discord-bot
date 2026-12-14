@@ -19,7 +19,7 @@ class ListPartners extends ListRecords
     {
         return [
             Action::make('syncFromDiscord')
-                ->label('从 Discord 同步成员')
+                ->label(__('members.partner.actions.sync_from_discord'))
                 ->icon(Heroicon::OutlinedArrowPath)
                 ->visible(function (): bool {
                     $user = auth()->user();
@@ -31,12 +31,12 @@ class ListPartners extends ListRecords
                         $result = app(DiscordBotClient::class)->triggerSync();
                         $count = $result['members_synced'] ?? 0;
                         Notification::make()
-                            ->title("同步完成（已同步 {$count} 名成员）")
+                            ->title(__('members.partner.notifications.sync_done', ['count' => $count]))
                             ->success()
                             ->send();
                     } catch (Throwable $exception) {
                         Notification::make()
-                            ->title('触发同步失败')
+                            ->title(__('members.partner.notifications.sync_trigger_failed'))
                             ->body($exception->getMessage())
                             ->danger()
                             ->send();

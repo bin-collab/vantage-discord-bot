@@ -14,15 +14,7 @@ enum TicketStatus: string
 
     public function label(): string
     {
-        return match ($this) {
-            self::New => '新建 (NEW)',
-            self::Assigned => '已分配 (ASSIGNED)',
-            self::InProgress => '处理中 (IN_PROGRESS)',
-            self::WaitingPartner => '等待伙伴回复',
-            self::WaitingInternal => '等待内部协查',
-            self::Resolved => '已解决 (RESOLVED)',
-            self::Closed => '已关闭 (CLOSED)',
-        };
+        return __('enums.ticket_status.'.$this->value);
     }
 
     public function color(): string

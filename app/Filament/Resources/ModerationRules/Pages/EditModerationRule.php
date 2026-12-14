@@ -59,7 +59,7 @@ class EditModerationRule extends EditRecord
             $this->dispatch('refreshKeywordsRelationManager');
 
             Notification::make()
-                ->title("已同步写入 {$count} 个风控词条")
+                ->title(__('moderation.rule.notifications.bulk_synced', ['count' => $count]))
                 ->success()
                 ->send();
         }

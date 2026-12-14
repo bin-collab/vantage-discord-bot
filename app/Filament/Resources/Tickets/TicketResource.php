@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Tickets;
 
+use App\Enums\AdminNavigationGroup;
 use App\Enums\StaffRole;
 use App\Enums\TicketPriority;
 use App\Enums\TicketStatus;
@@ -38,15 +39,24 @@ class TicketResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedTicket;
 
-    protected static string|UnitEnum|null $navigationGroup = '工单管理';
-
-    protected static ?string $navigationLabel = '工单列表';
-
-    protected static ?string $modelLabel = '工单';
-
-    protected static ?string $pluralModelLabel = '客服与合规工单';
+    protected static string|UnitEnum|null $navigationGroup = AdminNavigationGroup::Tickets;
 
     protected static ?int $navigationSort = 1;
+
+    public static function getNavigationLabel(): string
+    {
+        return __('tickets.ticket.nav_label');
+    }
+
+    public static function getModelLabel(): string
+    {
+        return __('tickets.ticket.model_label');
+    }
+
+    public static function getPluralModelLabel(): string
+    {
+        return __('tickets.ticket.plural_label');
+    }
 
     public static function getEloquentQuery(): Builder
     {
@@ -80,8 +90,8 @@ class TicketResource extends Resource
             ->filter(fn (User $user): bool => $user->hasPermission($requiredPermission))
             ->mapWithKeys(fn (User $user): array => [
                 $user->getKey() => filled($user->discord_user_id)
-                    ? "{$user->name}（已绑定 Discord）"
-                    : "{$user->name}（仅后台）",
+                    ? $user->name.__('tickets.ticket.staff_suffix_discord')
+                    : $user->name.__('tickets.ticket.staff_suffix_admin_only'),
             ])
             ->all();
     }
@@ -90,30 +100,30 @@ class TicketResource extends Resource
     {
         return $schema
             ->components([
-                Section::make('创建内部 / 客服工单')
+                Section::make(__('tickets.ticket.sections.create'))
                     ->columns(2)
                     ->schema([
                         Select::make('category_id')
-                            ->label('工单分类')
+                            ->label(__('tickets.ticket.fields.category'))
                             ->relationship('category', 'name')
                             ->required()
                             ->preload(),
                         Select::make('priority')
-                            ->label('优先级')
+                            ->label(__('tickets.ticket.fields.priority'))
                             ->options(collect(TicketPriority::cases())->mapWithKeys(
                                 fn (TicketPriority $priority): array => [$priority->value => $priority->label()],
                             ))
                             ->default(TicketPriority::Normal->value)
                             ->required(),
                         TextInput::make('discord_user_id')
-                            ->label('关联 Discord User ID (可选)')
+                            ->label(__('tickets.ticket.fields.discord_user_id_optional'))
                             ->maxLength(32),
                         TextInput::make('subject')
-                            ->label('工单标题')
+                            ->label(__('tickets.ticket.fields.subject'))
                             ->required()
                             ->maxLength(255),
                         Textarea::make('description')
-                            ->label('问题描述')
+                            ->label(__('tickets.ticket.fields.description'))
                             ->required()
                             ->columnSpanFull()
                             ->rows(4),
@@ -125,89 +135,91 @@ class TicketResource extends Resource
     {
         return $schema
             ->components([
-                Section::make('工单概要')
+                Section::make(__('tickets.ticket.sections.summary'))
                     ->columns(4)
                     ->schema([
                         TextEntry::make('ticket_number')
-                            ->label('工单编号')
+                            ->label(__('tickets.ticket.fields.ticket_number'))
                             ->badge(),
                         TextEntry::make('category.name')
-                            ->label('分类')
+                            ->label(__('tickets.ticket.fields.category_short'))
                             ->badge(),
                         TextEntry::make('status')
-                            ->label('状态')
+                            ->label(__('tickets.ticket.fields.status'))
                             ->badge()
                             ->formatStateUsing(fn (TicketStatus $state): string => $state->label())
                             ->color(fn (TicketStatus $state): string => $state->color()),
                         TextEntry::make('priority')
-                            ->label('优先级')
+                            ->label(__('tickets.ticket.fields.priority'))
                             ->badge()
                             ->formatStateUsing(fn (TicketPriority $state): string => $state->label())
                             ->color(fn (TicketPriority $state): string => $state->color()),
                         TextEntry::make('discord_user_id')
-                            ->label('Discord User ID')
+                            ->label(__('tickets.ticket.fields.discord_user_id'))
                             ->placeholder('-'),
                         TextEntry::make('discord_channel_id')
-                            ->label('所在 Discord 频道')
+                            ->label(__('tickets.ticket.fields.discord_channel'))
                             ->formatStateUsing(fn (?string $state): string => filled($state)
                                 ? ('#'.(DiscordChannel::query()->where('channel_id', $state)->value('name') ?? $state))
                                 : '-')
                             ->placeholder('-'),
                         TextEntry::make('assignee.name')
-                            ->label('当前处理人')
-                            ->placeholder('未分配'),
+                            ->label(__('tickets.ticket.fields.assignee'))
+                            ->placeholder(__('tickets.ticket.fields.unassigned')),
                         TextEntry::make('sla_due_at')
-                            ->label('首次响应 SLA 截止')
+                            ->label(__('tickets.ticket.fields.sla_due_at'))
                             ->dateTime('Y-m-d H:i')
                             ->placeholder('-'),
                         TextEntry::make('first_response_at')
-                            ->label('首次人工回复')
+                            ->label(__('tickets.ticket.fields.first_response_at'))
                             ->dateTime('Y-m-d H:i')
-                            ->placeholder('待回复'),
+                            ->placeholder(__('tickets.ticket.fields.pending_reply')),
                         TextEntry::make('subject')
-                            ->label('主题')
+                            ->label(__('tickets.ticket.fields.subject_short'))
                             ->columnSpanFull(),
                     ]),
-                Section::make('工单沟通记录（内部备注不会推送给伙伴）')
+                Section::make(__('tickets.ticket.sections.messages'))
                     ->schema([
                         RepeatableEntry::make('messages')
                             ->label('')
                             ->schema([
                                 TextEntry::make('sender_name')
-                                    ->label('发送方'),
+                                    ->label(__('tickets.ticket.fields.sender_name')),
                                 TextEntry::make('is_internal')
-                                    ->label('类型')
+                                    ->label(__('tickets.ticket.fields.message_type'))
                                     ->badge()
-                                    ->formatStateUsing(fn (bool $state): string => $state ? '内部备注' : '对外消息')
+                                    ->formatStateUsing(fn (bool $state): string => $state
+                                        ? __('tickets.ticket.fields.internal_note')
+                                        : __('tickets.ticket.fields.external_message'))
                                     ->color(fn (bool $state): string => $state ? 'warning' : 'success'),
                                 TextEntry::make('created_at')
-                                    ->label('时间')
+                                    ->label(__('tickets.ticket.fields.time'))
                                     ->dateTime('Y-m-d H:i:s'),
                                 TextEntry::make('message')
-                                    ->label('内容')
+                                    ->label(__('tickets.ticket.fields.content'))
                                     ->columnSpanFull()
                                     ->prose(),
                             ])
                             ->columns(3),
                     ]),
-                Section::make('指派与交接记录')
+                Section::make(__('tickets.ticket.sections.assignments'))
                     ->collapsible()
                     ->schema([
                         RepeatableEntry::make('assignments')
                             ->label('')
                             ->schema([
                                 TextEntry::make('assignor.name')
-                                    ->label('操作人')
-                                    ->placeholder('系统'),
+                                    ->label(__('tickets.ticket.fields.assignor'))
+                                    ->placeholder(__('tickets.ticket.fields.system')),
                                 TextEntry::make('assignee.name')
-                                    ->label('接收专员')
-                                    ->placeholder('取消指派'),
+                                    ->label(__('tickets.ticket.fields.receiver'))
+                                    ->placeholder(__('tickets.ticket.fields.unassign')),
                                 TextEntry::make('created_at')
-                                    ->label('指派时间')
+                                    ->label(__('tickets.ticket.fields.assigned_at'))
                                     ->dateTime('Y-m-d H:i:s'),
                                 TextEntry::make('notes')
-                                    ->label('交接说明')
-                                    ->placeholder('无说明')
+                                    ->label(__('tickets.ticket.fields.handover_notes'))
+                                    ->placeholder(__('tickets.ticket.fields.no_notes'))
                                     ->columnSpanFull(),
                             ])
                             ->columns(3),
@@ -221,56 +233,56 @@ class TicketResource extends Resource
             ->defaultSort('id', 'desc')
             ->columns([
                 TextColumn::make('ticket_number')
-                    ->label('工单编号')
+                    ->label(__('tickets.ticket.fields.ticket_number'))
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('subject')
-                    ->label('主题')
+                    ->label(__('tickets.ticket.fields.subject_short'))
                     ->limit(40)
                     ->searchable(),
                 TextColumn::make('category.name')
-                    ->label('分类')
+                    ->label(__('tickets.ticket.fields.category_short'))
                     ->badge(),
                 TextColumn::make('priority')
-                    ->label('优先级')
+                    ->label(__('tickets.ticket.fields.priority'))
                     ->badge()
                     ->formatStateUsing(fn (TicketPriority $state): string => $state->label())
                     ->color(fn (TicketPriority $state): string => $state->color()),
                 TextColumn::make('status')
-                    ->label('状态')
+                    ->label(__('tickets.ticket.fields.status'))
                     ->badge()
                     ->formatStateUsing(fn (TicketStatus $state): string => $state->label())
                     ->color(fn (TicketStatus $state): string => $state->color()),
                 TextColumn::make('assignee.name')
-                    ->label('负责人')
-                    ->placeholder('未分配'),
+                    ->label(__('tickets.ticket.fields.assignee_short'))
+                    ->placeholder(__('tickets.ticket.fields.unassigned')),
                 TextColumn::make('created_at')
-                    ->label('创建时间')
+                    ->label(__('tickets.ticket.fields.created_at'))
                     ->dateTime('Y-m-d H:i')
                     ->sortable(),
             ])
             ->filters([
                 Filter::make('assigned_to_me')
-                    ->label('指派给我的工单')
+                    ->label(__('tickets.ticket.filters.assigned_to_me'))
                     ->query(fn (Builder $query): Builder => $query->where('assigned_to', auth()->id())),
                 Filter::make('unassigned')
-                    ->label('待认领（未分配）')
+                    ->label(__('tickets.ticket.filters.unassigned'))
                     ->query(fn (Builder $query): Builder => $query->whereNull('assigned_to')),
                 SelectFilter::make('assigned_to')
-                    ->label('负责人')
+                    ->label(__('tickets.ticket.fields.assignee_short'))
                     ->relationship('assignee', 'name'),
                 SelectFilter::make('status')
-                    ->label('状态')
+                    ->label(__('tickets.ticket.fields.status'))
                     ->options(collect(TicketStatus::cases())->mapWithKeys(
                         fn (TicketStatus $status): array => [$status->value => $status->label()],
                     )),
                 SelectFilter::make('category_id')
-                    ->label('分类')
+                    ->label(__('tickets.ticket.fields.category_short'))
                     ->relationship('category', 'name'),
             ])
             ->recordActions([
                 Action::make('claim')
-                    ->label('认领')
+                    ->label(__('tickets.ticket.actions.claim'))
                     ->icon(Heroicon::OutlinedHandRaised)
                     ->color('info')
                     ->visible(function (Ticket $record): bool {
@@ -283,8 +295,8 @@ class TicketResource extends Resource
                     ->action(function (Ticket $record): void {
                         /** @var User $actor */
                         $actor = auth()->user();
-                        app(TicketService::class)->assignTicket($record, $actor, $actor, '专员主动认领工单');
-                        Notification::make()->title("已认领工单 {$record->ticket_number}")->success()->send();
+                        app(TicketService::class)->assignTicket($record, $actor, $actor, __('tickets.ticket.actions.claim_note'));
+                        Notification::make()->title(__('tickets.ticket.notifications.claimed', ['number' => $record->ticket_number]))->success()->send();
                     }),
                 ViewAction::make(),
             ]);

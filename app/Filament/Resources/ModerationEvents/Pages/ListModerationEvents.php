@@ -21,7 +21,7 @@ class ListModerationEvents extends ListRecords
     {
         return [
             Action::make('configureComplianceChannel')
-                ->label('配置合规升级频道')
+                ->label(__('moderation.event.actions.configure_compliance_channel'))
                 ->icon(Heroicon::OutlinedBellAlert)
                 ->visible(function (): bool {
                     $user = auth()->user();
@@ -33,7 +33,7 @@ class ListModerationEvents extends ListRecords
                 ])
                 ->schema([
                     Select::make('compliance_channel_id')
-                        ->label('Discord 私密合规通报频道')
+                        ->label(__('moderation.event.compliance_channel.label'))
                         ->options(fn (): array => DiscordChannel::query()
                             ->where('is_active', true)
                             ->whereIn('channel_type', ['text', 'announcement'])
@@ -41,12 +41,12 @@ class ListModerationEvents extends ListRecords
                             ->all())
                         ->searchable()
                         ->nullable()
-                        ->helperText('触发高风险违规或竞品推广时，Bot 将自动在此频道发送合规升级警报。'),
+                        ->helperText(__('moderation.event.compliance_channel.help')),
                 ])
                 ->action(function (array $data): void {
                     $server = DiscordServer::query()->where('is_active', true)->first();
                     if ($server === null) {
-                        Notification::make()->title('尚未同步任何 Discord 服务器')->warning()->send();
+                        Notification::make()->title(__('moderation.event.compliance_channel.no_server'))->warning()->send();
 
                         return;
                     }
@@ -62,7 +62,7 @@ class ListModerationEvents extends ListRecords
                         after: ['compliance_channel_id' => $server->compliance_channel_id],
                     );
 
-                    Notification::make()->title('合规升级频道已保存')->success()->send();
+                    Notification::make()->title(__('moderation.event.compliance_channel.saved'))->success()->send();
                 }),
         ];
     }

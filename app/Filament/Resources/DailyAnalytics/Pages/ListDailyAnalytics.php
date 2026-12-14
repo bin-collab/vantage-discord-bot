@@ -18,7 +18,7 @@ class ListDailyAnalytics extends ListRecords
     {
         return [
             Action::make('aggregateToday')
-                ->label('刷新今日指标')
+                ->label(__('analytics.daily.actions.refresh_today'))
                 ->icon(Heroicon::OutlinedArrowPath)
                 ->visible(function (): bool {
                     $user = auth()->user();
@@ -28,7 +28,10 @@ class ListDailyAnalytics extends ListRecords
                 ->action(function (): void {
                     $metric = app(AnalyticsService::class)->aggregateDay(now()->utc());
                     Notification::make()
-                        ->title("已更新 {$metric->metric_date->toDateString()} 指标（DAU: {$metric->dau}）")
+                        ->title(__('analytics.daily.notifications.refreshed', [
+                            'date' => $metric->metric_date->toDateString(),
+                            'dau' => $metric->dau,
+                        ]))
                         ->success()
                         ->send();
                 }),

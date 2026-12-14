@@ -11,12 +11,7 @@ enum ModerationRiskLevel: string
 
     public function label(): string
     {
-        return match ($this) {
-            self::Low => '低风险',
-            self::Medium => '中风险',
-            self::High => '高风险',
-            self::Critical => '严重风险',
-        };
+        return __('enums.moderation_risk_level.'.$this->value);
     }
 
     public function color(): string

@@ -1,0 +1,75 @@
+<?php
+
+return [
+    'locale' => [
+        'switch_label' => 'Switch interface language',
+    ],
+
+    'nav' => [
+        'groups' => [
+            'members' => 'Member Management',
+            'community' => 'Community & Channels',
+            'moderation' => 'Risk & Moderation',
+            'ai_faq' => 'AI Assistant & FAQ',
+            'content' => 'Content & Events',
+            'tickets' => 'Ticket Management',
+            'analytics' => 'Analytics & Reports',
+            'system' => 'System & Security Audit',
+        ],
+    ],
+
+    'common' => [
+        'enabled' => 'Enabled',
+        'active' => 'Active',
+        'status' => 'Status',
+        'name' => 'Name',
+        'code' => 'Code',
+        'description' => 'Description',
+        'notes' => 'Notes',
+        'sort_order' => 'Order',
+        'sort_value' => 'Sort Order',
+        'created_at' => 'Created At',
+        'updated_at' => 'Updated At',
+        'synced_at' => 'Last Synced',
+        'all' => 'All',
+        'yes' => 'Yes',
+        'no' => 'No',
+        'none' => 'None',
+        'unassigned' => 'Unassigned',
+        'unset' => 'Not Set',
+        'system' => 'System',
+        'sync_now' => 'Sync Now',
+        'sync_failed' => 'Sync Failed',
+        'save_settings' => 'Save Settings',
+        'saved' => 'Settings Saved',
+        'operation_failed' => 'Operation Failed',
+        'discord_server' => 'Discord Server',
+        'discord_channel' => 'Discord Channel',
+        'discord_role' => 'Discord Role',
+        'discord_user_id' => 'Discord User ID',
+    ],
+
+    'widgets' => [
+        'bot_health' => [
+            'no_heartbeat' => 'No bot heartbeat received yet',
+            'heartbeat_desc' => ':tag · Latency :latency · Reported :seconds s ago',
+            'bot_status' => 'Discord Bot Status',
+            'online' => 'Online',
+            'offline' => 'Offline',
+            'active_staff' => 'Active Staff',
+            'discord_bound_desc' => ':count bound to Discord ID',
+            'failed_audits_24h' => '24h Audit Anomalies',
+            'failed_audits_desc' => 'Failed logins, unauthorized requests, or bot errors',
+        ],
+        'operational' => [
+            'active_partners' => 'Active Partners',
+            'active_partners_desc' => 'Active members in the Discord server',
+            'open_tickets' => 'Open Tickets',
+            'open_tickets_desc' => 'Unclosed tickets filtered by role permissions',
+            'ai_questions_today' => 'AI FAQ Today',
+            'ai_questions_today_desc' => 'Answered from approved knowledge bases',
+            'upcoming_webinars' => 'Upcoming Webinars',
+            'upcoming_webinars_desc' => 'Scheduled or live webinars',
+        ],
+    ],
+];

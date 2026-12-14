@@ -34,7 +34,7 @@ class EditDiscordRole extends EditRecord
             return app(DiscordSyncService::class)->updateDiscordRole($role, $data, $actor);
         } catch (Throwable $exception) {
             Notification::make()
-                ->title('更新 Discord 身份组失败')
+                ->title(__('community.role.notifications.update_failed'))
                 ->body($exception->getMessage())
                 ->danger()
                 ->send();

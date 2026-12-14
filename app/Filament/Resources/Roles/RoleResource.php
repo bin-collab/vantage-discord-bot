@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Roles;
 
+use App\Enums\AdminNavigationGroup;
 use App\Enums\StaffRole;
 use App\Filament\Resources\Roles\Pages\CreateRole;
 use App\Filament\Resources\Roles\Pages\EditRole;
@@ -34,15 +35,24 @@ class RoleResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedShieldCheck;
 
-    protected static string|UnitEnum|null $navigationGroup = '系统设置与安全审计';
-
-    protected static ?string $navigationLabel = '角色与权限';
-
-    protected static ?string $modelLabel = '角色';
-
-    protected static ?string $pluralModelLabel = '角色与权限';
+    protected static string|UnitEnum|null $navigationGroup = AdminNavigationGroup::System;
 
     protected static ?int $navigationSort = 2;
+
+    public static function getNavigationLabel(): string
+    {
+        return __('system.role.nav_label');
+    }
+
+    public static function getModelLabel(): string
+    {
+        return __('system.role.model_label');
+    }
+
+    public static function getPluralModelLabel(): string
+    {
+        return __('system.role.plural_label');
+    }
 
     /**
      * Module definitions aligned with the admin navigation structure.
@@ -53,48 +63,48 @@ class RoleResource extends Resource
     {
         return [
             'overview' => [
-                'label' => '运营总览与 Bot 同步',
-                'description' => '首页运营卡片与 Discord 实时同步管控',
+                'label' => __('system.role.modules.overview.label'),
+                'description' => __('system.role.modules.overview.description'),
                 'groups' => ['dashboard', 'bot'],
             ],
             'partners' => [
-                'label' => '成员管理',
-                'description' => '伙伴成员档案、等级与身份组映射',
+                'label' => __('system.role.modules.partners.label'),
+                'description' => __('system.role.modules.partners.description'),
                 'groups' => ['partners'],
             ],
             'channels' => [
-                'label' => '社群与频道管理',
-                'description' => '频道结构镜像与访问权限下发',
+                'label' => __('system.role.modules.channels.label'),
+                'description' => __('system.role.modules.channels.description'),
                 'groups' => ['channels'],
             ],
             'moderation' => [
-                'label' => '风控与合规管理',
-                'description' => '风控拦截规则、人工复核与高风险合规案件隔离',
+                'label' => __('system.role.modules.moderation.label'),
+                'description' => __('system.role.modules.moderation.description'),
                 'groups' => ['moderation', 'compliance'],
             ],
             'ai' => [
-                'label' => 'AI 助理与 FAQ',
-                'description' => '内部知识库维护、AI 模型配置与问答记录',
+                'label' => __('system.role.modules.ai.label'),
+                'description' => __('system.role.modules.ai.description'),
                 'groups' => ['ai'],
             ],
             'tickets' => [
-                'label' => '工单管理',
-                'description' => '客服工单处理、分配与 Discord 线程回复',
+                'label' => __('system.role.modules.tickets.label'),
+                'description' => __('system.role.modules.tickets.description'),
                 'groups' => ['tickets'],
             ],
             'content' => [
-                'label' => '内容与活动运营',
-                'description' => '消息模板、定时公告排程与 Webinar 研讨会',
+                'label' => __('system.role.modules.content.label'),
+                'description' => __('system.role.modules.content.description'),
                 'groups' => ['content'],
             ],
             'analytics' => [
-                'label' => '数据报表',
-                'description' => '每日活跃明细、月度运营报告与文件导出',
+                'label' => __('system.role.modules.analytics.label'),
+                'description' => __('system.role.modules.analytics.description'),
                 'groups' => ['analytics'],
             ],
             'security' => [
-                'label' => '系统设置与安全审计',
-                'description' => '员工账号管理、角色权限矩阵与不可篡改审计日志',
+                'label' => __('system.role.modules.security.label'),
+                'description' => __('system.role.modules.security.description'),
                 'groups' => ['security'],
             ],
         ];
@@ -175,8 +185,8 @@ class RoleResource extends Resource
                         ->options($options)
                         ->descriptions($descriptions)
                         ->bulkToggleable()
-                        ->selectAllAction(fn ($action) => $action->label('全选本模块'))
-                        ->deselectAllAction(fn ($action) => $action->label('取消全选'))
+                        ->selectAllAction(fn ($action) => $action->label(__('system.role.actions.select_all_module')))
+                        ->deselectAllAction(fn ($action) => $action->label(__('system.role.actions.deselect_all_module')))
                         ->disableOptionWhen(function (string $value) use ($modulePermissions): bool {
                             $currentUser = auth()->user();
                             if ($currentUser instanceof User && $currentUser->isOwner()) {
@@ -193,31 +203,31 @@ class RoleResource extends Resource
 
         return $schema
             ->components([
-                Section::make('角色信息')
+                Section::make(__('system.role.sections.info'))
                     ->columns(2)
                     ->columnSpanFull()
                     ->schema([
                         TextInput::make('name')
-                            ->label('角色名称')
+                            ->label(__('system.role.fields.name'))
                             ->required()
                             ->maxLength(255),
                         TextInput::make('slug')
-                            ->label('角色标识')
+                            ->label(__('system.role.fields.slug'))
                             ->required()
                             ->unique(ignoreRecord: true)
                             ->disabled(fn (?Role $record): bool => $record?->is_system ?? false)
                             ->dehydrated(fn (?Role $record): bool => ! ($record?->is_system ?? false))
                             ->maxLength(64),
                         Textarea::make('description')
-                            ->label('职责说明')
+                            ->label(__('system.role.fields.description'))
                             ->columnSpanFull()
                             ->rows(2),
                     ]),
-                Section::make('权限分配（按功能模块分组）')
+                Section::make(__('system.role.sections.permissions'))
                     ->description(
                         $isOwner
-                            ? '各模块按「查看 / 管理」顺序分组，可按模块一键全选；系统最高权限角色 Owner 受锁定保护。'
-                            : '各模块按「查看 / 管理」顺序分组，可按模块一键全选。',
+                            ? __('system.role.sections.permissions_desc_owner')
+                            : __('system.role.sections.permissions_desc_staff'),
                     )
                     ->columnSpanFull()
                     ->schema([
@@ -303,21 +313,21 @@ class RoleResource extends Resource
         return $table
             ->columns([
                 TextColumn::make('name')
-                    ->label('角色名称')
+                    ->label(__('system.role.fields.name'))
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('slug')
-                    ->label('标识')
+                    ->label(__('system.role.fields.slug_short'))
                     ->badge(),
                 IconColumn::make('is_system')
-                    ->label('系统内置')
+                    ->label(__('system.role.fields.is_system'))
                     ->boolean(),
                 TextColumn::make('permissions_count')
-                    ->label('权限数')
+                    ->label(__('system.role.fields.permissions_count'))
                     ->counts('permissions')
                     ->sortable(),
                 TextColumn::make('users_count')
-                    ->label('员工数')
+                    ->label(__('system.role.fields.users_count'))
                     ->counts('users')
                     ->sortable(),
             ])
@@ -331,13 +341,13 @@ class RoleResource extends Resource
     {
         return $action
             ->requiresConfirmation()
-            ->modalHeading('删除角色')
-            ->modalDescription('删除后不可恢复；仅可删除当前未绑定任何员工的角色。')
+            ->modalHeading(__('system.role.actions.delete_heading'))
+            ->modalDescription(__('system.role.actions.delete_description'))
             ->before(function (DeleteAction $action, Role $record): void {
                 if ($record->users()->exists()) {
                     Notification::make()
-                        ->title('无法删除角色')
-                        ->body('该角色下仍有绑定员工，请先在「员工账号」中调整相关员工的角色后再删除。')
+                        ->title(__('system.role.notifications.cannot_delete_title'))
+                        ->body(__('system.role.notifications.cannot_delete_body'))
                         ->danger()
                         ->send();
 

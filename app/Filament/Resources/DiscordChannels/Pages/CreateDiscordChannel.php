@@ -24,7 +24,7 @@ class CreateDiscordChannel extends CreateRecord
             return app(DiscordSyncService::class)->createDiscordChannel($data, $actor);
         } catch (Throwable $exception) {
             Notification::make()
-                ->title('创建 Discord 频道失败')
+                ->title(__('community.channel.notifications.create_failed'))
                 ->body($exception->getMessage())
                 ->danger()
                 ->send();

@@ -10,11 +10,7 @@ enum ChannelAccessMode: string
 
     public function label(): string
     {
-        return match ($this) {
-            self::None => '无权限 (隐藏)',
-            self::Read => '仅查看 (只读)',
-            self::ReadWrite => '查看并发言 (读写)',
-        };
+        return __('enums.channel_access_mode.'.$this->value);
     }
 
     public function color(): string

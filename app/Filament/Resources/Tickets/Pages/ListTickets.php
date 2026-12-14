@@ -19,7 +19,7 @@ class ListTickets extends ListRecords
     {
         return [
             Action::make('exportCsv')
-                ->label('导出 CSV')
+                ->label(__('tickets.ticket.actions.export_csv'))
                 ->icon(Heroicon::OutlinedArrowDownTray)
                 ->color('gray')
                 ->action(function (): StreamedResponse {
@@ -44,20 +44,20 @@ class ListTickets extends ListRecords
                         fwrite($handle, "\xEF\xBB\xBF");
 
                         fputcsv($handle, [
-                            '工单编号',
-                            '主题',
-                            '分类',
-                            '状态',
-                            '优先级',
-                            '合作伙伴',
-                            'Discord User ID',
-                            '所在频道',
-                            '当前处理人',
-                            '来源',
-                            '首次响应时间',
-                            'SLA 截止时间',
-                            '创建时间',
-                            '关闭时间',
+                            __('tickets.ticket.csv.ticket_number'),
+                            __('tickets.ticket.csv.subject'),
+                            __('tickets.ticket.csv.category'),
+                            __('tickets.ticket.csv.status'),
+                            __('tickets.ticket.csv.priority'),
+                            __('tickets.ticket.csv.partner'),
+                            __('tickets.ticket.csv.discord_user_id'),
+                            __('tickets.ticket.csv.channel'),
+                            __('tickets.ticket.csv.assignee'),
+                            __('tickets.ticket.csv.source'),
+                            __('tickets.ticket.csv.first_response_at'),
+                            __('tickets.ticket.csv.sla_due_at'),
+                            __('tickets.ticket.csv.created_at'),
+                            __('tickets.ticket.csv.closed_at'),
                         ]);
 
                         /** @var Ticket $ticket */
@@ -76,7 +76,7 @@ class ListTickets extends ListRecords
                                 $ticket->partner?->username ?? '',
                                 $ticket->discord_user_id ?? '',
                                 $channelLabel,
-                                $ticket->assignee?->name ?? '未分配',
+                                $ticket->assignee?->name ?? __('tickets.ticket.fields.unassigned'),
                                 $ticket->source ?? '',
                                 $ticket->first_response_at?->copy()->timezone('Asia/Shanghai')->format('Y-m-d H:i:s') ?? '',
                                 $ticket->sla_due_at?->copy()->timezone('Asia/Shanghai')->format('Y-m-d H:i:s') ?? '',

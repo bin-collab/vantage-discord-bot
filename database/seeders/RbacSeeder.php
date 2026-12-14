@@ -6,6 +6,7 @@ use App\Enums\StaffRole;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\User;
+use App\Support\AdminLocale;
 use Illuminate\Database\Seeder;
 
 class RbacSeeder extends Seeder
@@ -58,8 +59,8 @@ class RbacSeeder extends Seeder
             $role = Role::query()->updateOrCreate(
                 ['slug' => $staffRole->value],
                 [
-                    'name' => $staffRole->label(),
-                    'description' => $staffRole->description(),
+                    'name' => $staffRole->label(AdminLocale::DEFAULT),
+                    'description' => $staffRole->description(AdminLocale::DEFAULT),
                     'is_system' => true,
                 ],
             );

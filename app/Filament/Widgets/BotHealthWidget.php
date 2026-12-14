@@ -28,7 +28,7 @@ class BotHealthWidget extends StatsOverviewWidget
         $timeout = (int) config('discord.bot.heartbeat_timeout_seconds', 90);
 
         $isOnline = false;
-        $description = '尚未收到 Bot 心跳';
+        $description = __('admin.widgets.bot_health.no_heartbeat');
         $latencyLabel = '-';
 
         if (is_array($heartbeat) && isset($heartbeat['received_at'])) {
@@ -38,7 +38,11 @@ class BotHealthWidget extends StatsOverviewWidget
             $latency = $heartbeat['latency_ms'] ?? null;
             $latencyLabel = is_numeric($latency) ? "{$latency} ms" : '-';
             $botTag = $heartbeat['bot_tag'] ?? 'Discord Bot';
-            $description = "{$botTag} · 延迟 {$latencyLabel} · {$ageSeconds}s 前上报";
+            $description = __('admin.widgets.bot_health.heartbeat_desc', [
+                'tag' => $botTag,
+                'latency' => $latencyLabel,
+                'seconds' => $ageSeconds,
+            ]);
         }
 
         $failedAuditCount = AuditLog::query()
@@ -62,14 +66,17 @@ class BotHealthWidget extends StatsOverviewWidget
             ->count();
 
         return [
-            Stat::make('Discord Bot 状态', $isOnline ? '在线 (Online)' : '离线 (Offline)')
+            Stat::make(
+                __('admin.widgets.bot_health.bot_status'),
+                $isOnline ? __('admin.widgets.bot_health.online') : __('admin.widgets.bot_health.offline'),
+            )
                 ->description($description)
                 ->color($isOnline ? 'success' : 'danger'),
-            Stat::make('活跃后台员工数', (string) $activeStaffCount)
-                ->description("其中 {$discordBoundCount} 名已绑定 Discord ID")
+            Stat::make(__('admin.widgets.bot_health.active_staff'), (string) $activeStaffCount)
+                ->description(__('admin.widgets.bot_health.discord_bound_desc', ['count' => $discordBoundCount]))
                 ->color('primary'),
-            Stat::make('近 24 小时异常审计', (string) $failedAuditCount)
-                ->description('登录失败、未授权接口或 Bot 错误告警')
+            Stat::make(__('admin.widgets.bot_health.failed_audits_24h'), (string) $failedAuditCount)
+                ->description(__('admin.widgets.bot_health.failed_audits_desc'))
                 ->color($failedAuditCount > 0 ? 'danger' : 'success')
                 ->url(
                     auth()->user()?->can('viewAny', AuditLog::class)

@@ -23,13 +23,13 @@ class ViewTicket extends ViewRecord
     {
         return [
             Action::make('replyPartner')
-                ->label('回复伙伴 (对外)')
+                ->label(__('tickets.ticket.actions.reply_partner'))
                 ->icon(Heroicon::OutlinedPaperAirplane)
                 ->color('primary')
                 ->visible(fn (): bool => auth()->user()?->can('update', $this->record) ?? false)
                 ->schema([
                     Textarea::make('message')
-                        ->label('回复内容（将同步发送至伙伴工单线程）')
+                        ->label(__('tickets.ticket.fields.reply_message'))
                         ->required()
                         ->rows(4),
                 ])
@@ -47,18 +47,18 @@ class ViewTicket extends ViewRecord
                         isInternal: false,
                     );
 
-                    Notification::make()->title('对外回复已发送')->success()->send();
+                    Notification::make()->title(__('tickets.ticket.notifications.reply_sent'))->success()->send();
                     $this->record->refresh();
                     $this->refreshFormData(['status', 'first_response_at']);
                 }),
             Action::make('addInternalNote')
-                ->label('内部备注')
+                ->label(__('tickets.ticket.actions.add_internal_note'))
                 ->icon(Heroicon::OutlinedLockClosed)
                 ->color('warning')
                 ->visible(fn (): bool => auth()->user()?->can('update', $this->record) ?? false)
                 ->schema([
                     Textarea::make('message')
-                        ->label('内部备注（仅后台工作人员可见）')
+                        ->label(__('tickets.ticket.fields.internal_note_message'))
                         ->required()
                         ->rows(3),
                 ])
@@ -76,11 +76,11 @@ class ViewTicket extends ViewRecord
                         isInternal: true,
                     );
 
-                    Notification::make()->title('已记录内部备注')->success()->send();
+                    Notification::make()->title(__('tickets.ticket.notifications.internal_note_added'))->success()->send();
                     $this->record->refresh();
                 }),
             Action::make('assignStaff')
-                ->label('分配专员')
+                ->label(__('tickets.ticket.actions.assign_staff'))
                 ->icon(Heroicon::OutlinedUserPlus)
                 ->visible(fn (): bool => auth()->user()?->can('update', $this->record) ?? false)
                 ->fillForm(fn (): array => [
@@ -89,8 +89,8 @@ class ViewTicket extends ViewRecord
                 ])
                 ->schema([
                     Select::make('assigned_to')
-                        ->label('指派给')
-                        ->helperText('仅列出具备该工单处理权限的在职员工；已绑定 Discord ID 的专员将自动在工单私有线程内被 @ 通知并获得接入权限。')
+                        ->label(__('tickets.ticket.fields.assign_to'))
+                        ->helperText(__('tickets.ticket.fields.assign_to_help'))
                         ->options(function (): array {
                             /** @var Ticket $ticket */
                             $ticket = $this->record;
@@ -101,8 +101,8 @@ class ViewTicket extends ViewRecord
                         ->searchable()
                         ->nullable(),
                     Select::make('target_channel_id')
-                        ->label('分配到频道（可选）')
-                        ->helperText('留空或保持原频道则继续使用当前私有线程；选择新频道将在目标频道创建新私有线程并归档旧线程。')
+                        ->label(__('tickets.ticket.fields.target_channel'))
+                        ->helperText(__('tickets.ticket.fields.target_channel_help'))
                         ->options(function (): array {
                             /** @var Ticket $ticket */
                             $ticket = $this->record;
@@ -120,7 +120,7 @@ class ViewTicket extends ViewRecord
                         ->searchable()
                         ->nullable(),
                     Textarea::make('notes')
-                        ->label('交接说明')
+                        ->label(__('tickets.ticket.fields.handover_notes'))
                         ->rows(2),
                 ])
                 ->action(function (array $data): void {
@@ -141,20 +141,20 @@ class ViewTicket extends ViewRecord
                     $this->refreshFormData(['assigned_to', 'status', 'discord_channel_id', 'discord_thread_id']);
 
                     $body = match (true) {
-                        $assignee === null => '已取消当前工单负责人指派。',
-                        filled($assignee->discord_user_id) && filled($ticket->discord_thread_id) => "已指派给 {$assignee->name}，并在 Discord 私有线程中 @ 通知该专员。",
-                        filled($assignee->discord_user_id) => "已指派给 {$assignee->name}，并记录交接流水。",
-                        default => "已指派给 {$assignee->name}（未绑定 Discord ID，仅在后台生效）。",
+                        $assignee === null => __('tickets.ticket.notifications.assignment_cleared'),
+                        filled($assignee->discord_user_id) && filled($ticket->discord_thread_id) => __('tickets.ticket.notifications.assigned_with_discord', ['name' => $assignee->name]),
+                        filled($assignee->discord_user_id) => __('tickets.ticket.notifications.assigned_with_record', ['name' => $assignee->name]),
+                        default => __('tickets.ticket.notifications.assigned_admin_only', ['name' => $assignee->name]),
                     };
 
                     Notification::make()
-                        ->title('工单分配已更新')
+                        ->title(__('tickets.ticket.notifications.assignment_updated'))
                         ->body($body)
                         ->success()
                         ->send();
                 }),
             Action::make('changeStatus')
-                ->label('变更状态')
+                ->label(__('tickets.ticket.actions.change_status'))
                 ->icon(Heroicon::OutlinedArrowPath)
                 ->visible(fn (): bool => auth()->user()?->can('update', $this->record) ?? false)
                 ->fillForm(fn (): array => [
@@ -162,7 +162,7 @@ class ViewTicket extends ViewRecord
                 ])
                 ->schema([
                     Select::make('status')
-                        ->label('目标状态')
+                        ->label(__('tickets.ticket.fields.target_status'))
                         ->options(collect(TicketStatus::cases())->mapWithKeys(
                             fn (TicketStatus $status): array => [$status->value => $status->label()],
                         ))
@@ -178,7 +178,7 @@ class ViewTicket extends ViewRecord
 
                     $this->record->refresh();
                     $this->refreshFormData(['status']);
-                    Notification::make()->title('工单状态已更新')->success()->send();
+                    Notification::make()->title(__('tickets.ticket.notifications.status_updated'))->success()->send();
                 }),
         ];
     }

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\DiscordRoles;
 
+use App\Enums\AdminNavigationGroup;
 use App\Filament\Resources\DiscordRoles\Pages\CreateDiscordRole;
 use App\Filament\Resources\DiscordRoles\Pages\EditDiscordRole;
 use App\Filament\Resources\DiscordRoles\Pages\ListDiscordRoles;
@@ -31,35 +32,44 @@ class DiscordRoleResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedIdentification;
 
-    protected static string|UnitEnum|null $navigationGroup = '社群与频道管理';
-
-    protected static ?string $navigationLabel = '身份组镜像';
-
-    protected static ?string $modelLabel = 'Discord 身份组';
-
-    protected static ?string $pluralModelLabel = 'Discord 身份组';
+    protected static string|UnitEnum|null $navigationGroup = AdminNavigationGroup::Community;
 
     protected static ?int $navigationSort = 2;
+
+    public static function getNavigationLabel(): string
+    {
+        return __('community.role.nav_label');
+    }
+
+    public static function getModelLabel(): string
+    {
+        return __('community.role.model_label');
+    }
+
+    public static function getPluralModelLabel(): string
+    {
+        return __('community.role.plural_label');
+    }
 
     public static function form(Schema $schema): Schema
     {
         return $schema
             ->components([
-                Section::make('身份组信息（同步至 Discord 服务器）')
+                Section::make(__('community.role.sections.info'))
                     ->columns(2)
                     ->schema([
                         TextInput::make('name')
-                            ->label('身份组名称')
+                            ->label(__('community.role.fields.name'))
                             ->required()
                             ->maxLength(100),
                         ColorPicker::make('color')
-                            ->label('身份组颜色（可选）')
+                            ->label(__('community.role.fields.color_optional'))
                             ->formatStateUsing(fn (mixed $state): ?string => is_int($state) || is_numeric($state)
                                 ? DiscordSyncService::formatColorToHex((int) $state)
                                 : (is_string($state) && $state !== '' ? $state : null))
                             ->dehydrateStateUsing(fn (mixed $state): int => DiscordSyncService::parseColorToInt($state)),
                         TextInput::make('role_id')
-                            ->label('Discord Role ID')
+                            ->label(__('community.role.fields.role_id_full'))
                             ->disabled()
                             ->dehydrated(false)
                             ->visibleOn('edit'),
@@ -73,27 +83,27 @@ class DiscordRoleResource extends Resource
             ->defaultSort('position', 'desc')
             ->columns([
                 TextColumn::make('name')
-                    ->label('身份组名称')
+                    ->label(__('community.role.fields.name'))
                     ->searchable()
                     ->sortable(),
                 ColorColumn::make('color')
-                    ->label('颜色')
+                    ->label(__('community.role.fields.color'))
                     ->getStateUsing(fn (DiscordRole $record): ?string => DiscordSyncService::formatColorToHex((int) $record->color)),
                 TextColumn::make('role_id')
-                    ->label('Role ID')
+                    ->label(__('community.role.fields.role_id'))
                     ->copyable()
                     ->searchable(),
                 TextColumn::make('position')
-                    ->label('层级')
+                    ->label(__('community.role.fields.position'))
                     ->sortable(),
                 IconColumn::make('is_managed')
-                    ->label('托管组')
+                    ->label(__('community.role.fields.is_managed'))
                     ->boolean(),
                 IconColumn::make('is_active')
-                    ->label('存在')
+                    ->label(__('community.role.fields.is_active'))
                     ->boolean(),
                 TextColumn::make('synced_at')
-                    ->label('最后同步')
+                    ->label(__('community.role.fields.synced_at'))
                     ->dateTime('Y-m-d H:i')
                     ->sortable(),
             ])
@@ -106,18 +116,18 @@ class DiscordRoleResource extends Resource
     public static function configureDeleteAction(DeleteAction $action): DeleteAction
     {
         return $action
-            ->modalHeading('删除 Discord 身份组')
-            ->modalDescription('此操作将同步删除 Discord 服务器上的对应身份组及本地镜像记录，无法撤销。')
+            ->modalHeading(__('community.role.actions.delete_heading'))
+            ->modalDescription(__('community.role.actions.delete_description'))
             ->action(function (DiscordRole $record): void {
                 /** @var User|null $actor */
                 $actor = auth()->user();
 
                 try {
                     app(DiscordSyncService::class)->deleteDiscordRole($record, $actor);
-                    Notification::make()->title('身份组已同步删除')->success()->send();
+                    Notification::make()->title(__('community.role.notifications.deleted'))->success()->send();
                 } catch (Throwable $exception) {
                     Notification::make()
-                        ->title('删除 Discord 身份组失败')
+                        ->title(__('community.role.notifications.delete_failed'))
                         ->body($exception->getMessage())
                         ->danger()
                         ->send();

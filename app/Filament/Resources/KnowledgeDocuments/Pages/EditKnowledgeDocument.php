@@ -22,9 +22,9 @@ class EditKnowledgeDocument extends EditRecord
             $count = app(DocumentChunkerService::class)->indexDocument($record);
             $record->refresh();
             $this->refreshFormData(['raw_content', 'processing_status', 'processing_error']);
-            Notification::make()->title("已更新并重建 {$count} 个片段")->success()->send();
+            Notification::make()->title(__('ai.document.notifications.updated_indexed', ['count' => $count]))->success()->send();
         } catch (Throwable $exception) {
-            Notification::make()->title('文档已保存，但索引失败')->body($exception->getMessage())->warning()->send();
+            Notification::make()->title(__('ai.document.notifications.saved_index_failed'))->body($exception->getMessage())->warning()->send();
         }
     }
 }

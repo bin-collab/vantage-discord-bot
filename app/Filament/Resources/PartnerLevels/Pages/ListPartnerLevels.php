@@ -22,17 +22,17 @@ class ListPartnerLevels extends ListRecords
     {
         return [
             Action::make('provisionTierRoles')
-                ->label('一键初始化等级身份组')
+                ->label(__('members.level.actions.provision_tier_roles'))
                 ->icon(Heroicon::OutlinedSparkles)
                 ->color('warning')
                 ->requiresConfirmation()
-                ->modalHeading('一键初始化等级身份组')
-                ->modalDescription('将为当前活跃服务器自动创建缺失的等级 Discord 身份组、绑定映射，并同步所有已激活合作伙伴的身份组。')
+                ->modalHeading(__('members.level.actions.provision_tier_roles'))
+                ->modalDescription(__('members.level.actions.provision_description'))
                 ->action(function (): void {
                     $server = DiscordServer::query()->where('is_active', true)->first();
                     if ($server === null) {
                         Notification::make()
-                            ->title('未找到活跃的 Discord 服务器')
+                            ->title(__('members.level.notifications.no_active_server'))
                             ->danger()
                             ->send();
 
@@ -47,13 +47,16 @@ class ListPartnerLevels extends ListRecords
                         $summary = app(DiscordSyncService::class)->ensureLevelRoleMappingsForServer($server, $levels, $actor);
 
                         Notification::make()
-                            ->title('等级身份组初始化完成')
-                            ->body("新增身份组与映射 {$summary['roles_provisioned']} 个，已同步合作伙伴 {$summary['members_synced']} 人。")
+                            ->title(__('members.level.notifications.provision_done'))
+                            ->body(__('members.level.notifications.provision_body', [
+                                'roles' => $summary['roles_provisioned'],
+                                'members' => $summary['members_synced'],
+                            ]))
                             ->success()
                             ->send();
                     } catch (Throwable $exception) {
                         Notification::make()
-                            ->title('初始化等级身份组失败')
+                            ->title(__('members.level.notifications.provision_failed'))
                             ->body($exception->getMessage())
                             ->danger()
                             ->send();

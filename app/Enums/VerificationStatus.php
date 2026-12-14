@@ -11,12 +11,7 @@ enum VerificationStatus: string
 
     public function label(): string
     {
-        return match ($this) {
-            self::Unverified => '未验证',
-            self::Pending => '待审核',
-            self::Verified => '已验证',
-            self::Rejected => '已驳回',
-        };
+        return __('enums.verification_status.'.$this->value);
     }
 
     public function color(): string

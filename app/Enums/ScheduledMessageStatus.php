@@ -13,14 +13,7 @@ enum ScheduledMessageStatus: string
 
     public function label(): string
     {
-        return match ($this) {
-            self::Draft => '草稿',
-            self::Scheduled => '已排程',
-            self::Sending => '发送中',
-            self::Sent => '已发送',
-            self::Failed => '发送失败',
-            self::Cancelled => '已取消',
-        };
+        return __('enums.scheduled_message_status.'.$this->value);
     }
 
     public function color(): string

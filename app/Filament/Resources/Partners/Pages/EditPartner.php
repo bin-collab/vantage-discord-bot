@@ -62,9 +62,9 @@ class EditPartner extends EditRecord
         if (($this->beforeSnapshot['partner_level_id'] ?? null) !== $record->partner_level_id) {
             try {
                 app(DiscordSyncService::class)->syncPartnerRoles($record, $actor);
-                Notification::make()->title('已同步目标等级的 Discord 身份组')->success()->send();
+                Notification::make()->title(__('members.partner.notifications.target_roles_synced'))->success()->send();
             } catch (Throwable $exception) {
-                Notification::make()->title('Discord 身份组同步失败')->body($exception->getMessage())->warning()->send();
+                Notification::make()->title(__('members.partner.notifications.roles_sync_failed'))->body($exception->getMessage())->warning()->send();
             }
         }
     }

@@ -23,7 +23,7 @@ class CreateUser extends CreateRecord
             foreach ($roles as $role) {
                 if (! ($currentUser instanceof User && $currentUser->canDelegateRole($role))) {
                     throw ValidationException::withMessages([
-                        'data.roles' => '无权分配超出自身权限范围的角色。',
+                        'data.roles' => __('system.user.validation.cannot_delegate_role'),
                     ]);
                 }
             }

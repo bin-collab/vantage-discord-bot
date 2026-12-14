@@ -12,13 +12,7 @@ enum WebinarStatus: string
 
     public function label(): string
     {
-        return match ($this) {
-            self::Draft => '草稿',
-            self::Scheduled => '已排程',
-            self::Live => '进行中',
-            self::Completed => '已结束 (含回顾)',
-            self::Cancelled => '已取消',
-        };
+        return __('enums.webinar_status.'.$this->value);
     }
 
     public function color(): string

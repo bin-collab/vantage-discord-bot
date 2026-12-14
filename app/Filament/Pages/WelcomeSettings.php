@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Enums\AdminNavigationGroup;
 use App\Models\DiscordChannel;
 use App\Models\DiscordRole;
 use App\Models\DiscordServer;
@@ -25,15 +26,21 @@ class WelcomeSettings extends Page
 {
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedSparkles;
 
-    protected static string|UnitEnum|null $navigationGroup = '内容与活动运营';
-
-    protected static ?string $navigationLabel = '欢迎消息设置';
-
-    protected static ?string $title = '新成员欢迎消息设置';
+    protected static string|UnitEnum|null $navigationGroup = AdminNavigationGroup::Content;
 
     protected static ?int $navigationSort = 4;
 
     protected string $view = 'filament.pages.welcome-settings';
+
+    public static function getNavigationLabel(): string
+    {
+        return __('content.welcome.nav_label');
+    }
+
+    public function getTitle(): string
+    {
+        return __('content.welcome.title');
+    }
 
     /**
      * @var array<string, mixed>|null
@@ -79,26 +86,26 @@ class WelcomeSettings extends Page
         return $schema
             ->statePath('data')
             ->components([
-                Section::make('Discord 新成员入群自动欢迎')
-                    ->description('当新成员首次加入 Discord 服务器时，Bot 将按所选方式自动发送欢迎语。')
+                Section::make(__('content.welcome.sections.auto_welcome'))
+                    ->description(__('content.welcome.sections.auto_welcome_desc'))
                     ->schema([
                         Toggle::make('welcome_enabled')
-                            ->label('启用新成员入群欢迎消息')
+                            ->label(__('content.welcome.fields.welcome_enabled'))
                             ->disabled(fn (): bool => ! $this->canEdit())
                             ->live(),
                         Select::make('welcome_delivery_mode')
-                            ->label('发送方式')
+                            ->label(__('content.welcome.fields.delivery_mode'))
                             ->options([
-                                'channel' => '公开频道发送（所有人可见）',
-                                'dm' => '私信 DM 新成员（仅本人可见）',
-                                'dm_or_channel' => '优先私信 DM（若对方关闭私信则回退到频道）',
+                                'channel' => __('content.welcome.delivery_modes.channel'),
+                                'dm' => __('content.welcome.delivery_modes.dm'),
+                                'dm_or_channel' => __('content.welcome.delivery_modes.dm_or_channel'),
                             ])
                             ->default('channel')
                             ->required()
                             ->disabled(fn (): bool => ! $this->canEdit())
                             ->live(),
                         Select::make('welcome_channel_id')
-                            ->label('欢迎消息发送频道')
+                            ->label(__('content.welcome.fields.channel_id'))
                             ->options(function (): array {
                                 $server = DiscordServer::query()->where('is_active', true)->first();
                                 if ($server === null) {
@@ -117,13 +124,13 @@ class WelcomeSettings extends Page
                             ->visible(fn ($get): bool => ($get('welcome_delivery_mode') ?? 'channel') !== 'dm')
                             ->required(fn ($get): bool => (bool) $get('welcome_enabled') && ($get('welcome_delivery_mode') ?? 'channel') !== 'dm'),
                         Textarea::make('welcome_message')
-                            ->label('欢迎语模板')
+                            ->label(__('content.welcome.fields.message'))
                             ->rows(5)
                             ->disabled(fn (): bool => ! $this->canEdit())
-                            ->helperText('支持占位符：{user}（@新成员）、{username}（成员用户名）、{server}（服务器名称）；留空将使用默认欢迎语。'),
+                            ->helperText(__('content.welcome.fields.message_help')),
                         Select::make('default_join_role_id')
-                            ->label('新成员入群默认身份组（可选）')
-                            ->helperText('新成员首次加入服务器时，Bot 将自动为其分配该身份组（请确保 Bot 自身身份组排序高于目标身份组）。')
+                            ->label(__('content.welcome.fields.default_join_role'))
+                            ->helperText(__('content.welcome.fields.default_join_role_help'))
                             ->options(function (): array {
                                 $server = DiscordServer::query()->where('is_active', true)->first();
                                 if ($server === null) {
@@ -156,7 +163,7 @@ class WelcomeSettings extends Page
         $server = DiscordServer::query()->where('is_active', true)->first();
 
         if ($server === null) {
-            Notification::make()->title('尚未同步任何 Discord 服务器')->warning()->send();
+            Notification::make()->title(__('content.welcome.notifications.no_server'))->warning()->send();
 
             return;
         }
@@ -190,14 +197,14 @@ class WelcomeSettings extends Page
             ],
         );
 
-        Notification::make()->title('欢迎消息配置已保存')->success()->send();
+        Notification::make()->title(__('content.welcome.notifications.saved'))->success()->send();
     }
 
     protected function getHeaderActions(): array
     {
         return [
             Action::make('sendTestWelcome')
-                ->label('发送测试欢迎消息')
+                ->label(__('content.welcome.actions.send_test'))
                 ->icon(Heroicon::OutlinedPaperAirplane)
                 ->color('gray')
                 ->visible(function (): bool {
@@ -215,7 +222,7 @@ class WelcomeSettings extends Page
                 ->action(function (): void {
                     $server = DiscordServer::query()->where('is_active', true)->first();
                     if ($server === null) {
-                        Notification::make()->title('请先配置并启用欢迎消息')->warning()->send();
+                        Notification::make()->title(__('content.welcome.notifications.configure_first'))->warning()->send();
 
                         return;
                     }
@@ -237,13 +244,13 @@ class WelcomeSettings extends Page
                                 discordUserId: (string) $actor->discord_user_id,
                                 content: $content,
                             );
-                            Notification::make()->title('测试欢迎消息已私信发送至您的 Discord')->success()->send();
+                            Notification::make()->title(__('content.welcome.notifications.test_dm_sent'))->success()->send();
 
                             return;
                         }
 
                         if (blank($server->welcome_channel_id)) {
-                            Notification::make()->title('请先在当前账号绑定 Discord ID，或配置备用欢迎频道')->warning()->send();
+                            Notification::make()->title(__('content.welcome.notifications.bind_or_channel_required'))->warning()->send();
 
                             return;
                         }
@@ -253,10 +260,10 @@ class WelcomeSettings extends Page
                             channelId: (string) $server->welcome_channel_id,
                             content: $content,
                         );
-                        Notification::make()->title('测试欢迎消息已发送至 Discord 频道')->success()->send();
+                        Notification::make()->title(__('content.welcome.notifications.test_channel_sent'))->success()->send();
                     } catch (Throwable $exception) {
                         Notification::make()
-                            ->title('发送测试欢迎消息失败')
+                            ->title(__('content.welcome.notifications.test_failed'))
                             ->body($exception->getMessage())
                             ->danger()
                             ->send();

@@ -24,7 +24,7 @@ class CreateDiscordRole extends CreateRecord
             return app(DiscordSyncService::class)->createDiscordRole($data, $actor);
         } catch (Throwable $exception) {
             Notification::make()
-                ->title('创建 Discord 身份组失败')
+                ->title(__('community.role.notifications.create_failed'))
                 ->body($exception->getMessage())
                 ->danger()
                 ->send();

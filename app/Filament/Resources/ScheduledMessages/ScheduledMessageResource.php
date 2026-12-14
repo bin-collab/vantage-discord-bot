@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\ScheduledMessages;
 
+use App\Enums\AdminNavigationGroup;
 use App\Enums\ScheduledMessageStatus;
 use App\Filament\Resources\ScheduledMessages\Pages\CreateScheduledMessage;
 use App\Filament\Resources\ScheduledMessages\Pages\EditScheduledMessage;
@@ -35,29 +36,38 @@ class ScheduledMessageResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedMegaphone;
 
-    protected static string|UnitEnum|null $navigationGroup = '内容与活动运营';
-
-    protected static ?string $navigationLabel = '排程消息与置顶公告';
-
-    protected static ?string $modelLabel = '排程消息';
-
-    protected static ?string $pluralModelLabel = '排程消息与置顶公告';
+    protected static string|UnitEnum|null $navigationGroup = AdminNavigationGroup::Content;
 
     protected static ?int $navigationSort = 1;
+
+    public static function getNavigationLabel(): string
+    {
+        return __('content.scheduled.nav_label');
+    }
+
+    public static function getModelLabel(): string
+    {
+        return __('content.scheduled.model_label');
+    }
+
+    public static function getPluralModelLabel(): string
+    {
+        return __('content.scheduled.plural_label');
+    }
 
     public static function form(Schema $schema): Schema
     {
         return $schema
             ->components([
-                Section::make('公告与排程设置')
+                Section::make(__('content.scheduled.sections.schedule'))
                     ->columns(2)
                     ->schema([
                         TextInput::make('title')
-                            ->label('公告标题')
+                            ->label(__('content.scheduled.fields.title'))
                             ->required()
                             ->maxLength(255),
                         Select::make('status')
-                            ->label('状态')
+                            ->label(__('content.scheduled.fields.status'))
                             ->options([
                                 ScheduledMessageStatus::Draft->value => ScheduledMessageStatus::Draft->label(),
                                 ScheduledMessageStatus::Scheduled->value => ScheduledMessageStatus::Scheduled->label(),
@@ -66,7 +76,7 @@ class ScheduledMessageResource extends Resource
                             ->default(ScheduledMessageStatus::Scheduled->value)
                             ->required(),
                         Select::make('channels')
-                            ->label('目标发布频道')
+                            ->label(__('content.scheduled.fields.channels'))
                             ->relationship(
                                 name: 'channels',
                                 titleAttribute: 'name',
@@ -78,31 +88,31 @@ class ScheduledMessageResource extends Resource
                             ->preload()
                             ->required(),
                         DateTimePicker::make('scheduled_at')
-                            ->label('定时发布时间')
+                            ->label(__('content.scheduled.fields.scheduled_at'))
                             ->seconds(false)
                             ->default(now()->addMinutes(5)),
                         Toggle::make('should_pin')
-                            ->label('发布后自动置顶 (Pin)')
+                            ->label(__('content.scheduled.fields.should_pin'))
                             ->default(false),
                         Toggle::make('unpin_previous')
-                            ->label('自动取消该频道旧 Bot 置顶')
+                            ->label(__('content.scheduled.fields.unpin_previous'))
                             ->default(false),
                         Textarea::make('content')
-                            ->label('消息正文 (支持 Discord Markdown)')
+                            ->label(__('content.scheduled.fields.content'))
                             ->required()
                             ->columnSpanFull()
                             ->rows(5),
                     ]),
-                Section::make('可选 Discord Embed 卡片')
+                Section::make(__('content.scheduled.sections.embed'))
                     ->columns(2)
                     ->schema([
                         TextInput::make('embed_json.title')
-                            ->label('Embed 标题'),
+                            ->label(__('content.scheduled.fields.embed_title')),
                         TextInput::make('embed_json.url')
-                            ->label('Embed 链接 (URL)')
+                            ->label(__('content.scheduled.fields.embed_url'))
                             ->url(),
                         Textarea::make('embed_json.description')
-                            ->label('Embed 描述')
+                            ->label(__('content.scheduled.fields.embed_description'))
                             ->columnSpanFull()
                             ->rows(3),
                     ]),
@@ -115,39 +125,39 @@ class ScheduledMessageResource extends Resource
             ->defaultSort('id', 'desc')
             ->columns([
                 TextColumn::make('title')
-                    ->label('标题')
+                    ->label(__('content.scheduled.fields.title_short'))
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('channels.name')
-                    ->label('目标频道')
+                    ->label(__('content.scheduled.fields.channels_short'))
                     ->badge(),
                 TextColumn::make('scheduled_at')
-                    ->label('排程时间')
+                    ->label(__('content.scheduled.fields.scheduled_short'))
                     ->dateTime('Y-m-d H:i')
                     ->sortable(),
                 IconColumn::make('should_pin')
-                    ->label('置顶')
+                    ->label(__('content.scheduled.fields.pin_short'))
                     ->boolean(),
                 TextColumn::make('status')
-                    ->label('状态')
+                    ->label(__('content.scheduled.fields.status'))
                     ->badge()
                     ->formatStateUsing(fn (ScheduledMessageStatus $state): string => $state->label())
                     ->color(fn (ScheduledMessageStatus $state): string => $state->color()),
                 TextColumn::make('sent_at')
-                    ->label('发送时间')
+                    ->label(__('content.scheduled.fields.sent_at'))
                     ->dateTime('Y-m-d H:i')
                     ->placeholder('-'),
             ])
             ->filters([
                 SelectFilter::make('status')
-                    ->label('状态')
+                    ->label(__('content.scheduled.fields.status'))
                     ->options(collect(ScheduledMessageStatus::cases())->mapWithKeys(
                         fn (ScheduledMessageStatus $status): array => [$status->value => $status->label()],
                     )),
             ])
             ->recordActions([
                 Action::make('sendNow')
-                    ->label('立即发送 / 重试')
+                    ->label(__('content.scheduled.actions.send_now'))
                     ->icon(Heroicon::OutlinedPaperAirplane)
                     ->color('primary')
                     ->visible(fn (ScheduledMessage $record): bool => (auth()->user()?->can('update', $record) ?? false) && $record->status !== ScheduledMessageStatus::Sent)
@@ -157,9 +167,9 @@ class ScheduledMessageResource extends Resource
                         app(ContentDispatchService::class)->dispatchMessage($record, $actor);
 
                         if ($record->fresh()->status === ScheduledMessageStatus::Sent) {
-                            Notification::make()->title('消息已发送至目标 Discord 频道')->success()->send();
+                            Notification::make()->title(__('content.scheduled.notifications.sent'))->success()->send();
                         } else {
-                            Notification::make()->title('部分或全部频道发送失败')->body($record->fresh()->last_error)->danger()->send();
+                            Notification::make()->title(__('content.scheduled.notifications.failed'))->body($record->fresh()->last_error)->danger()->send();
                         }
                     }),
                 EditAction::make(),

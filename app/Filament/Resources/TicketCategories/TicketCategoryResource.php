@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\TicketCategories;
 
+use App\Enums\AdminNavigationGroup;
 use App\Enums\TicketPriority;
 use App\Filament\Resources\TicketCategories\Pages\CreateTicketCategory;
 use App\Filament\Resources\TicketCategories\Pages\EditTicketCategory;
@@ -32,37 +33,46 @@ class TicketCategoryResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedSquares2x2;
 
-    protected static string|UnitEnum|null $navigationGroup = '工单管理';
-
-    protected static ?string $navigationLabel = '工单分类';
-
-    protected static ?string $modelLabel = '工单分类';
-
-    protected static ?string $pluralModelLabel = '工单分类';
+    protected static string|UnitEnum|null $navigationGroup = AdminNavigationGroup::Tickets;
 
     protected static ?int $navigationSort = 2;
+
+    public static function getNavigationLabel(): string
+    {
+        return __('tickets.category.nav_label');
+    }
+
+    public static function getModelLabel(): string
+    {
+        return __('tickets.category.model_label');
+    }
+
+    public static function getPluralModelLabel(): string
+    {
+        return __('tickets.category.plural_label');
+    }
 
     public static function form(Schema $schema): Schema
     {
         return $schema
             ->components([
-                Section::make('工单分类配置')
+                Section::make(__('tickets.category.sections.config'))
                     ->columns(2)
                     ->schema([
                         TextInput::make('name')
-                            ->label('分类名称')
+                            ->label(__('tickets.category.fields.name'))
                             ->required()
                             ->maxLength(255),
                         Select::make('default_priority')
-                            ->label('默认优先级')
+                            ->label(__('tickets.category.fields.default_priority'))
                             ->options(collect(TicketPriority::cases())->mapWithKeys(
                                 fn (TicketPriority $priority): array => [$priority->value => $priority->label()],
                             ))
                             ->default(TicketPriority::Normal->value)
                             ->required(),
                         Select::make('default_channel_id')
-                            ->label('默认分配 Discord 频道（可选）')
-                            ->helperText('新工单创建时将自动在该频道创建私有线程；留空则使用发起工单时的当前频道。')
+                            ->label(__('tickets.category.fields.default_channel_optional'))
+                            ->helperText(__('tickets.category.fields.default_channel_help'))
                             ->options(function (): array {
                                 $activeServerId = DiscordServer::query()->where('is_active', true)->value('id');
 
@@ -80,14 +90,14 @@ class TicketCategoryResource extends Resource
                             ->searchable()
                             ->nullable(),
                         Select::make('default_assignee_id')
-                            ->label('默认分配专员（可选）')
-                            ->helperText('新工单创建时将自动指派给该专员，并在 Discord 私有线程中拉入并 @ 通知。')
+                            ->label(__('tickets.category.fields.default_assignee_optional'))
+                            ->helperText(__('tickets.category.fields.default_assignee_help'))
                             ->options(fn ($get): array => TicketResource::assignableStaffOptions((bool) $get('is_compliance_only')))
                             ->searchable()
                             ->nullable(),
                         Toggle::make('is_compliance_only')
-                            ->label('仅限合规团队访问')
-                            ->helperText('启用后，该分类工单仅限拥有合规权限的员工查看处理。')
+                            ->label(__('tickets.category.fields.is_compliance_only'))
+                            ->helperText(__('tickets.category.fields.is_compliance_only_help'))
                             ->live()
                             ->afterStateUpdated(function (bool $state, callable $get, callable $set): void {
                                 $assigneeId = $get('default_assignee_id');
@@ -105,10 +115,10 @@ class TicketCategoryResource extends Resource
                                 }
                             }),
                         Toggle::make('is_active')
-                            ->label('启用')
+                            ->label(__('tickets.category.fields.is_active'))
                             ->default(true),
                         Textarea::make('description')
-                            ->label('说明')
+                            ->label(__('tickets.category.fields.description'))
                             ->columnSpanFull()
                             ->rows(2),
                     ]),
@@ -120,25 +130,25 @@ class TicketCategoryResource extends Resource
         return $table
             ->columns([
                 TextColumn::make('name')
-                    ->label('分类名称')
+                    ->label(__('tickets.category.fields.name'))
                     ->searchable(),
                 TextColumn::make('default_priority')
-                    ->label('默认优先级')
+                    ->label(__('tickets.category.fields.default_priority'))
                     ->badge()
                     ->formatStateUsing(fn (TicketPriority $state): string => $state->label())
                     ->color(fn (TicketPriority $state): string => $state->color()),
                 TextColumn::make('defaultChannel.name')
-                    ->label('默认频道')
+                    ->label(__('tickets.category.fields.default_channel'))
                     ->formatStateUsing(fn (?string $state): string => filled($state) ? "#{$state}" : '-')
                     ->placeholder('-'),
                 TextColumn::make('defaultAssignee.name')
-                    ->label('默认专员')
-                    ->placeholder('未设置'),
+                    ->label(__('tickets.category.fields.default_assignee'))
+                    ->placeholder(__('tickets.category.fields.unset')),
                 IconColumn::make('is_compliance_only')
-                    ->label('合规隔离')
+                    ->label(__('tickets.category.fields.compliance_isolation'))
                     ->boolean(),
                 IconColumn::make('is_active')
-                    ->label('启用')
+                    ->label(__('tickets.category.fields.is_active'))
                     ->boolean(),
             ])
             ->recordActions([

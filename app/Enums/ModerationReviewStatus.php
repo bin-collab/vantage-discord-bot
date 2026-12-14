@@ -11,12 +11,7 @@ enum ModerationReviewStatus: string
 
     public function label(): string
     {
-        return match ($this) {
-            self::Pending => '待复核',
-            self::Confirmed => '已确认违规',
-            self::FalsePositive => '误报撤销',
-            self::Escalated => '已升级合规',
-        };
+        return __('enums.moderation_review_status.'.$this->value);
     }
 
     public function color(): string

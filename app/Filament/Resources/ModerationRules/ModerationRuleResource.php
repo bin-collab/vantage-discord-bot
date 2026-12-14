@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\ModerationRules;
 
+use App\Enums\AdminNavigationGroup;
 use App\Enums\ModerationRiskLevel;
 use App\Enums\ModerationRuleType as ModerationRuleTypeEnum;
 use App\Filament\Resources\ModerationRules\Pages\CreateModerationRule;
@@ -32,29 +33,38 @@ class ModerationRuleResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedShieldExclamation;
 
-    protected static string|UnitEnum|null $navigationGroup = '风控与审核管理';
-
-    protected static ?string $navigationLabel = '风控规则';
-
-    protected static ?string $modelLabel = '风控规则';
-
-    protected static ?string $pluralModelLabel = '风控规则';
+    protected static string|UnitEnum|null $navigationGroup = AdminNavigationGroup::Moderation;
 
     protected static ?int $navigationSort = 1;
+
+    public static function getNavigationLabel(): string
+    {
+        return __('moderation.rule.nav_label');
+    }
+
+    public static function getModelLabel(): string
+    {
+        return __('moderation.rule.model_label');
+    }
+
+    public static function getPluralModelLabel(): string
+    {
+        return __('moderation.rule.plural_label');
+    }
 
     public static function form(Schema $schema): Schema
     {
         return $schema
             ->components([
-                Section::make('规则基本信息')
+                Section::make(__('moderation.rule.sections.basic'))
                     ->columns(2)
                     ->schema([
                         TextInput::make('name')
-                            ->label('规则名称')
+                            ->label(__('moderation.rule.fields.name'))
                             ->required()
                             ->maxLength(255),
                         Select::make('rule_type')
-                            ->label('规则类型')
+                            ->label(__('moderation.rule.fields.rule_type'))
                             ->options(fn (): array => ModerationRuleType::query()
                                 ->where('is_active', true)
                                 ->orderBy('id')
@@ -63,94 +73,94 @@ class ModerationRuleResource extends Resource
                             ->searchable()
                             ->required(),
                         Select::make('risk_level')
-                            ->label('风险等级')
+                            ->label(__('moderation.rule.fields.risk_level'))
                             ->options(collect(ModerationRiskLevel::cases())->mapWithKeys(
                                 fn (ModerationRiskLevel $level): array => [$level->value => $level->label()],
                             ))
                             ->required(),
                         TextInput::make('priority')
-                            ->label('优先级 (越小越优先)')
+                            ->label(__('moderation.rule.fields.priority_full'))
                             ->numeric()
                             ->default(100)
                             ->required(),
                         Toggle::make('is_enabled')
-                            ->label('启用规则')
+                            ->label(__('moderation.rule.fields.is_enabled'))
                             ->default(true),
                         Textarea::make('description')
-                            ->label('规则说明')
+                            ->label(__('moderation.rule.fields.description'))
                             ->columnSpanFull()
                             ->rows(2),
                     ]),
-                Section::make('自动处置动作')
+                Section::make(__('moderation.rule.sections.actions'))
                     ->columns(2)
                     ->schema([
                         Toggle::make('actions_json.delete_message')
-                            ->label('立即删除违规消息')
+                            ->label(__('moderation.rule.fields.delete_message'))
                             ->default(true),
                         Toggle::make('actions_json.warn_user')
-                            ->label('发送违规提示')
+                            ->label(__('moderation.rule.fields.warn_user'))
                             ->default(true),
                         TextInput::make('actions_json.timeout_minutes')
-                            ->label('自动禁言时长 (分钟, 0 表示不禁言)')
+                            ->label(__('moderation.rule.fields.timeout_minutes'))
                             ->numeric()
                             ->default(15)
                             ->minValue(0),
                         Toggle::make('actions_json.notify_compliance')
-                            ->label('升级通报至合规团队')
+                            ->label(__('moderation.rule.fields.notify_compliance'))
                             ->default(false),
                     ]),
-                Section::make('敏感词 / 域名批量配置（可选）')
-                    ->description('可直接用逗号或换行一次填入多个词条，保存规则时自动写入并关联到本规则。')
+                Section::make(__('moderation.rule.sections.bulk_keywords'))
+                    ->description(__('moderation.rule.sections.bulk_keywords_desc'))
                     ->columns(2)
                     ->schema([
                         Textarea::make('bulk_keywords')
-                            ->label('关键词 / 域名列表（逗号或换行分隔）')
+                            ->label(__('moderation.rule.fields.bulk_keywords'))
                             ->rows(3)
-                            ->placeholder("例如：换平台, 返佣高, 私聊客服\n或每行一个词条")
+                            ->placeholder(__('moderation.rule.fields.bulk_keywords_placeholder'))
                             ->columnSpanFull()
                             ->dehydrated(false),
                         Select::make('bulk_match_type')
-                            ->label('批量词条匹配模式')
+                            ->label(__('moderation.rule.fields.bulk_match_type'))
                             ->options([
-                                'contains' => '包含匹配 (Contains)',
-                                'domain' => '域名匹配 (Domain)',
-                                'exact' => '完全匹配 (Exact)',
-                                'regex' => '正则匹配 (Regex)',
+                                'contains' => __('moderation.rule.match_types.contains'),
+                                'domain' => __('moderation.rule.match_types.domain'),
+                                'exact' => __('moderation.rule.match_types.exact'),
+                                'regex' => __('moderation.rule.match_types.regex'),
                             ])
                             ->default('contains')
                             ->dehydrated(false),
                         Textarea::make('bulk_warning_message')
-                            ->label('批量词条自定义回复文案')
+                            ->label(__('moderation.rule.fields.bulk_warning_message'))
                             ->rows(2)
-                            ->placeholder('留空则使用规则类型默认文案或系统默认提示')
+                            ->placeholder(__('moderation.rule.fields.bulk_warning_placeholder'))
                             ->dehydrated(false),
                     ]),
-                Section::make('刷屏频率检测')
+                Section::make(__('moderation.rule.sections.spam_flood'))
                     ->columns(2)
                     ->schema([
                         Toggle::make('conditions_json.spam_flood_enabled')
-                            ->label('启用刷屏频率检测')
-                            ->helperText('开启后，本规则将按以下频率/重复阈值检测刷屏。')
+                            ->label(__('moderation.rule.fields.spam_flood_enabled'))
+                            ->helperText(__('moderation.rule.fields.spam_flood_help'))
                             ->default(false)
                             ->live()
                             ->columnSpanFull(),
                         TextInput::make('conditions_json.max_messages_per_window')
-                            ->label('窗口内最大消息数')
+                            ->label(__('moderation.rule.fields.max_messages_per_window'))
                             ->numeric()
                             ->default(5)
                             ->visible(fn ($get): bool => (bool) $get('conditions_json.spam_flood_enabled')),
                         TextInput::make('conditions_json.window_seconds')
-                            ->label('频率统计窗口 (秒)')
+                            ->label(__('moderation.rule.fields.window_seconds'))
                             ->numeric()
                             ->default(15)
                             ->visible(fn ($get): bool => (bool) $get('conditions_json.spam_flood_enabled')),
                         TextInput::make('conditions_json.max_duplicate_messages')
-                            ->label('重复消息触发阈值')
+                            ->label(__('moderation.rule.fields.max_duplicate_messages'))
                             ->numeric()
                             ->default(3)
                             ->visible(fn ($get): bool => (bool) $get('conditions_json.spam_flood_enabled')),
                         TextInput::make('conditions_json.duplicate_window_seconds')
-                            ->label('重复检测窗口 (秒)')
+                            ->label(__('moderation.rule.fields.duplicate_window_seconds'))
                             ->numeric()
                             ->default(60)
                             ->visible(fn ($get): bool => (bool) $get('conditions_json.spam_flood_enabled')),
@@ -165,14 +175,14 @@ class ModerationRuleResource extends Resource
             ->defaultSort('priority')
             ->columns([
                 TextColumn::make('priority')
-                    ->label('优先级')
+                    ->label(__('moderation.rule.fields.priority'))
                     ->sortable(),
                 TextColumn::make('name')
-                    ->label('规则名称')
+                    ->label(__('moderation.rule.fields.name'))
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('rule_type')
-                    ->label('类型')
+                    ->label(__('moderation.rule.fields.type_short'))
                     ->badge()
                     ->formatStateUsing(fn (string $state, ModerationRule $record): string => $record->ruleTypeRecord?->name
                         ?? ModerationRuleTypeEnum::tryFrom($state)?->label()
@@ -181,15 +191,15 @@ class ModerationRuleResource extends Resource
                         ?? ModerationRuleTypeEnum::tryFrom($state)?->color()
                         ?? 'gray'),
                 TextColumn::make('risk_level')
-                    ->label('风险等级')
+                    ->label(__('moderation.rule.fields.risk_level'))
                     ->badge()
                     ->formatStateUsing(fn (ModerationRiskLevel $state): string => $state->label())
                     ->color(fn (ModerationRiskLevel $state): string => $state->color()),
                 TextColumn::make('keywords_count')
-                    ->label('关联词条数')
+                    ->label(__('moderation.rule.fields.keywords_count'))
                     ->counts('keywords'),
                 IconColumn::make('is_enabled')
-                    ->label('启用')
+                    ->label(__('moderation.rule.fields.enabled_short'))
                     ->boolean(),
             ])
             ->recordActions([

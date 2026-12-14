@@ -15,12 +15,16 @@ use Filament\Schemas\Schema;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Model;
 
 class KeywordsRelationManager extends RelationManager
 {
     protected static string $relationship = 'keywords';
 
-    protected static ?string $title = '已关联敏感词 / 域名';
+    public static function getTitle(Model $ownerRecord, string $pageClass): string
+    {
+        return __('moderation.rule.keywords_relation.title');
+    }
 
     /**
      * @var array<string, string>
@@ -34,24 +38,24 @@ class KeywordsRelationManager extends RelationManager
         return $schema
             ->components([
                 TextInput::make('keyword')
-                    ->label('关键词 / 域名 / 正则表达式')
+                    ->label(__('moderation.rule.keywords_relation.keyword_full'))
                     ->required()
                     ->maxLength(255),
                 Select::make('match_type')
-                    ->label('匹配模式')
+                    ->label(__('moderation.rule.keywords_relation.match_type'))
                     ->options([
-                        'contains' => '包含匹配 (Contains)',
-                        'domain' => '域名匹配 (Domain)',
-                        'exact' => '完全匹配 (Exact)',
-                        'regex' => '正则匹配 (Regex)',
+                        'contains' => __('moderation.rule.match_types.contains'),
+                        'domain' => __('moderation.rule.match_types.domain'),
+                        'exact' => __('moderation.rule.match_types.exact'),
+                        'regex' => __('moderation.rule.match_types.regex'),
                     ])
                     ->default('contains')
                     ->required(),
                 Toggle::make('is_enabled')
-                    ->label('启用')
+                    ->label(__('moderation.rule.keywords_relation.is_enabled'))
                     ->default(true),
                 Textarea::make('warning_message')
-                    ->label('自定义回复文案（可选）')
+                    ->label(__('moderation.rule.keywords_relation.warning_message_optional'))
                     ->rows(2)
                     ->columnSpanFull(),
             ]);
@@ -63,22 +67,22 @@ class KeywordsRelationManager extends RelationManager
             ->defaultSort('id', 'desc')
             ->columns([
                 TextColumn::make('keyword')
-                    ->label('关键词 / 域名')
+                    ->label(__('moderation.rule.keywords_relation.keyword'))
                     ->searchable(),
                 TextColumn::make('match_type')
-                    ->label('匹配模式')
+                    ->label(__('moderation.rule.keywords_relation.match_type'))
                     ->badge(),
                 TextColumn::make('warning_message')
-                    ->label('自定义回复')
+                    ->label(__('moderation.rule.keywords_relation.warning_message'))
                     ->limit(30)
-                    ->placeholder('使用类型/系统默认'),
+                    ->placeholder(__('moderation.rule.keywords_relation.warning_placeholder')),
                 IconColumn::make('is_enabled')
-                    ->label('启用')
+                    ->label(__('moderation.rule.keywords_relation.is_enabled'))
                     ->boolean(),
             ])
             ->headerActions([
                 CreateAction::make()
-                    ->label('新增词条')
+                    ->label(__('moderation.rule.keywords_relation.create'))
                     ->mutateDataUsing(function (array $data): array {
                         /** @var ModerationRule $rule */
                         $rule = $this->getOwnerRecord();

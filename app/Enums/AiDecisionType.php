@@ -12,13 +12,7 @@ enum AiDecisionType: string
 
     public function label(): string
     {
-        return match ($this) {
-            self::Answered => '知识库已回答',
-            self::RefusedInvestmentAdvice => '拦截：禁止投资/交易建议',
-            self::EscalatedAccountIssue => '转人工：账户/合规问题',
-            self::EscalatedLowConfidence => '转人工：低置信度/无匹配',
-            self::Error => '模型调用异常',
-        };
+        return __('enums.ai_decision_type.'.$this->value);
     }
 
     public function color(): string

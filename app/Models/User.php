@@ -33,6 +33,7 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
         'discord_user_id',
         'password',
         'is_active',
+        'locale',
         'last_login_at',
     ];
 
