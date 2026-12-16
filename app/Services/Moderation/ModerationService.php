@@ -83,6 +83,9 @@ class ModerationService
             return ['flagged' => false];
         }
 
+        $parentChannelId = filled($payload['parent_channel_id'] ?? null)
+            ? (string) $payload['parent_channel_id']
+            : null;
         $extractedDomains = $this->extractNonAllowlistedDomains($content);
         $rules = $this->getEnabledRules();
         $keywords = $this->getEnabledKeywords();
@@ -91,6 +94,10 @@ class ModerationService
         $matchedTerms = [];
 
         foreach ($rules as $rule) {
+            if (! $this->ruleAppliesToChannel($rule, $channelId, $parentChannelId)) {
+                continue;
+            }
+
             $terms = $this->evaluateRule($rule, $keywords, $guildId, $discordUserId, $username, $content, $extractedDomains);
             if ($terms === []) {
                 continue;
@@ -285,6 +292,29 @@ class ModerationService
 
             return true;
         }));
+    }
+
+    private function ruleAppliesToChannel(ModerationRule $rule, string $channelId, ?string $parentChannelId = null): bool
+    {
+        $conditions = is_array($rule->conditions_json) ? $rule->conditions_json : [];
+        if (($conditions['scope_type'] ?? 'global') !== 'channels') {
+            return true;
+        }
+
+        $allowedChannelIds = array_values(array_filter(array_map(
+            static fn (mixed $id): string => trim((string) $id),
+            is_array($conditions['channel_ids'] ?? null) ? $conditions['channel_ids'] : [],
+        )));
+
+        if ($allowedChannelIds === []) {
+            return true;
+        }
+
+        if (in_array($channelId, $allowedChannelIds, true)) {
+            return true;
+        }
+
+        return $parentChannelId !== null && $parentChannelId !== '' && in_array($parentChannelId, $allowedChannelIds, true);
     }
 
     /**

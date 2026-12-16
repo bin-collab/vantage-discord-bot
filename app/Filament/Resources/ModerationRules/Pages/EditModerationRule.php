@@ -17,6 +17,10 @@ class EditModerationRule extends EditRecord
     protected function mutateFormDataBeforeFill(array $data): array
     {
         $conditions = is_array($data['conditions_json'] ?? null) ? $data['conditions_json'] : [];
+        if (! array_key_exists('scope_type', $conditions)) {
+            $conditions['scope_type'] = 'global';
+            $data['conditions_json'] = $conditions;
+        }
         if (! array_key_exists('spam_flood_enabled', $conditions) && ($data['rule_type'] ?? null) === ModerationRuleType::SpamFlood->value) {
             $conditions['spam_flood_enabled'] = true;
             $data['conditions_json'] = $conditions;

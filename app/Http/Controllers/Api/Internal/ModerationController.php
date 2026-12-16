@@ -16,6 +16,7 @@ class ModerationController extends Controller
         $validated = $request->validate([
             'guild_id' => ['required', 'string', 'max:32'],
             'channel_id' => ['required', 'string', 'max:32'],
+            'parent_channel_id' => ['nullable', 'string', 'max:32'],
             'discord_user_id' => ['required', 'string', 'max:32'],
             'username' => ['nullable', 'string', 'max:255'],
             'discord_message_id' => ['nullable', 'string', 'max:32'],

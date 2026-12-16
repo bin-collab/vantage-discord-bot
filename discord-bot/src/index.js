@@ -283,6 +283,7 @@ async function handleModerationForMessage(message) {
         decision = await api.moderateMessage({
             guild_id: message.guild.id,
             channel_id: message.channel.id,
+            parent_channel_id: message.channel.isThread() ? (message.channel.parentId || null) : null,
             discord_user_id: message.author.id,
             username: message.author.username,
             discord_message_id: message.id,

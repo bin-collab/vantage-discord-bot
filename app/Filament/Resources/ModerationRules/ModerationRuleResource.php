@@ -9,10 +9,13 @@ use App\Filament\Resources\ModerationRules\Pages\CreateModerationRule;
 use App\Filament\Resources\ModerationRules\Pages\EditModerationRule;
 use App\Filament\Resources\ModerationRules\Pages\ListModerationRules;
 use App\Filament\Resources\ModerationRules\RelationManagers\KeywordsRelationManager;
+use App\Models\DiscordChannel;
+use App\Models\DiscordServer;
 use App\Models\ModerationKeyword;
 use App\Models\ModerationRule;
 use App\Models\ModerationRuleType;
 use BackedEnum;
+use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -86,6 +89,29 @@ class ModerationRuleResource extends Resource
                         Toggle::make('is_enabled')
                             ->label(__('moderation.rule.fields.is_enabled'))
                             ->default(true),
+                        Select::make('conditions_json.scope_type')
+                            ->label(__('moderation.rule.fields.scope_type'))
+                            ->options([
+                                'global' => __('moderation.rule.fields.scope_global'),
+                                'channels' => __('moderation.rule.fields.scope_channels'),
+                            ])
+                            ->default('global')
+                            ->live()
+                            ->afterStateUpdated(function (?string $state, callable $set): void {
+                                if ($state !== 'channels') {
+                                    $set('conditions_json.channel_ids', []);
+                                }
+                            })
+                            ->required(),
+                        Select::make('conditions_json.channel_ids')
+                            ->label(__('moderation.rule.fields.scope_channel_ids'))
+                            ->helperText(__('moderation.rule.fields.scope_channel_ids_help'))
+                            ->multiple()
+                            ->searchable()
+                            ->options(fn (): array => self::selectableChannelOptions())
+                            ->visible(fn ($get): bool => ($get('conditions_json.scope_type') ?? 'global') === 'channels')
+                            ->required(fn ($get): bool => ($get('conditions_json.scope_type') ?? 'global') === 'channels')
+                            ->columnSpanFull(),
                         Textarea::make('description')
                             ->label(__('moderation.rule.fields.description'))
                             ->columnSpanFull()
@@ -199,6 +225,11 @@ class ModerationRuleResource extends Resource
                     ->badge()
                     ->formatStateUsing(fn (ModerationRiskLevel $state): string => $state->label())
                     ->color(fn (ModerationRiskLevel $state): string => $state->color()),
+                TextColumn::make('scope_display')
+                    ->label(__('moderation.rule.fields.scope_type'))
+                    ->badge()
+                    ->state(fn (ModerationRule $record): string => self::formatScopeLabel($record))
+                    ->color(fn (ModerationRule $record): string => self::isChannelScoped($record) ? 'info' : 'gray'),
                 TextColumn::make('keywords_count')
                     ->label(__('moderation.rule.fields.keywords_count'))
                     ->counts('keywords'),
@@ -208,7 +239,53 @@ class ModerationRuleResource extends Resource
             ])
             ->recordActions([
                 EditAction::make(),
+                DeleteAction::make(),
             ]);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public static function selectableChannelOptions(): array
+    {
+        $activeServerId = DiscordServer::query()->where('is_active', true)->value('id');
+
+        return DiscordChannel::query()
+            ->when($activeServerId !== null, fn ($query) => $query->where('server_id', $activeServerId))
+            ->where('is_active', true)
+            ->whereIn('channel_type', ['text', 'announcement', 'forum'])
+            ->orderBy('position')
+            ->orderBy('name')
+            ->pluck('name', 'channel_id')
+            ->map(fn (string $name): string => "#{$name}")
+            ->all();
+    }
+
+    public static function isChannelScoped(ModerationRule $record): bool
+    {
+        $conditions = is_array($record->conditions_json) ? $record->conditions_json : [];
+        $channelIds = is_array($conditions['channel_ids'] ?? null) ? array_filter($conditions['channel_ids']) : [];
+
+        return ($conditions['scope_type'] ?? 'global') === 'channels' && $channelIds !== [];
+    }
+
+    public static function formatScopeLabel(ModerationRule $record): string
+    {
+        if (! self::isChannelScoped($record)) {
+            return __('moderation.rule.fields.scope_global_short');
+        }
+
+        $conditions = is_array($record->conditions_json) ? $record->conditions_json : [];
+        $channelIds = array_values(array_unique(array_filter(array_map('strval', $conditions['channel_ids'] ?? []))));
+        $names = DiscordChannel::query()
+            ->whereIn('channel_id', $channelIds)
+            ->pluck('name', 'channel_id')
+            ->all();
+
+        return implode(', ', array_map(
+            static fn (string $id): string => isset($names[$id]) ? "#{$names[$id]}" : $id,
+            $channelIds,
+        ));
     }
 
     public static function syncBulkKeywords(ModerationRule $rule, array $rawState): int

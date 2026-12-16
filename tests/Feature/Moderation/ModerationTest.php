@@ -335,6 +335,78 @@ class ModerationTest extends TestCase
         $this->assertStringContainsString('kick_user', (string) $event->action_taken);
     }
 
+    public function test_channel_scoped_moderation_rule_only_applies_to_selected_channels(): void
+    {
+        DiscordServer::query()->create([
+            'guild_id' => '1575351957583831103',
+            'name' => 'Vantage Partners',
+        ]);
+
+        $rule = ModerationRule::query()->create([
+            'name' => '仅限公告频道拦截',
+            'rule_type' => ModerationRuleType::SensitiveKeyword->value,
+            'risk_level' => ModerationRiskLevel::Medium,
+            'priority' => 1,
+            'conditions_json' => [
+                'scope_type' => 'channels',
+                'channel_ids' => ['2001'],
+            ],
+            'actions_json' => [
+                'delete_message' => true,
+                'warn_user' => true,
+                'timeout_minutes' => 0,
+            ],
+            'is_enabled' => true,
+        ]);
+
+        ModerationKeyword::query()->create([
+            'rule_id' => $rule->getKey(),
+            'category' => ModerationRuleType::SensitiveKeyword->value,
+            'keyword' => '频道专属测试词',
+            'match_type' => 'contains',
+            'is_enabled' => true,
+        ]);
+
+        // Unselected channel should NOT be flagged.
+        $this->postSigned('/api/internal/discord/message-moderate', [
+            'guild_id' => '1575351957583831103',
+            'channel_id' => '2002',
+            'discord_user_id' => '8101',
+            'username' => 'member_other_channel',
+            'discord_message_id' => '555101',
+            'content' => '这里发一下频道专属测试词',
+            'role_ids' => [],
+        ])->assertOk()->assertJsonPath('flagged', false);
+
+        // Selected channel SHOULD be flagged.
+        $this->postSigned('/api/internal/discord/message-moderate', [
+            'guild_id' => '1575351957583831103',
+            'channel_id' => '2001',
+            'discord_user_id' => '8102',
+            'username' => 'member_target_channel',
+            'discord_message_id' => '555102',
+            'content' => '这里发一下频道专属测试词',
+            'role_ids' => [],
+        ])->assertOk()
+            ->assertJsonPath('flagged', true)
+            ->assertJsonPath('rule_name', '仅限公告频道拦截');
+
+        // Thread under selected channel SHOULD also be flagged via parent_channel_id.
+        $this->postSigned('/api/internal/discord/message-moderate', [
+            'guild_id' => '1575351957583831103',
+            'channel_id' => '999888',
+            'parent_channel_id' => '2001',
+            'is_thread' => true,
+            'discord_user_id' => '8103',
+            'username' => 'member_target_thread',
+            'discord_message_id' => '555103',
+            'content' => '子线程里发频道专属测试词',
+            'role_ids' => [],
+        ])->assertOk()
+            ->assertJsonPath('flagged', true)
+            ->assertJsonPath('rule_name', '仅限公告频道拦截');
+    }
+
     /**
      * @param  array<string, mixed>  $payload
      */
