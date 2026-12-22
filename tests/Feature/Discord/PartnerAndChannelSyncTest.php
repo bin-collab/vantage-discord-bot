@@ -17,6 +17,7 @@ use App\Models\LevelRoleMapping;
 use App\Models\Partner;
 use App\Models\PartnerLevel;
 use App\Models\Role;
+use App\Models\TicketCategory;
 use App\Models\User;
 use App\Services\Discord\DiscordSyncService;
 use Database\Seeders\PartnerLevelSeeder;
@@ -669,6 +670,148 @@ class PartnerAndChannelSyncTest extends TestCase
             'action' => 'partner.kicked',
             'resource_id' => (string) $partner->getKey(),
         ]);
+    }
+
+    public function test_switch_server_deletes_old_server_data_and_pulls_new_server_without_pushing(): void
+    {
+        $oldServer = DiscordServer::query()->create([
+            'guild_id' => '111111111111111111',
+            'name' => '旧服务器',
+            'is_active' => true,
+        ]);
+
+        DiscordChannel::query()->create([
+            'server_id' => $oldServer->getKey(),
+            'channel_id' => '111000000000000001',
+            'name' => 'old-general',
+            'channel_type' => 'text',
+            'position' => 1,
+            'is_active' => true,
+        ]);
+
+        DiscordRole::query()->create([
+            'server_id' => $oldServer->getKey(),
+            'role_id' => '111000000000000002',
+            'name' => 'Old VIP',
+            'color' => 0,
+            'position' => 1,
+            'is_managed' => false,
+            'is_active' => true,
+        ]);
+
+        Partner::query()->create([
+            'server_id' => $oldServer->getKey(),
+            'discord_user_id' => '111000000000000003',
+            'username' => 'old_member',
+            'member_status' => MemberStatus::Active,
+            'sync_status' => 'synced',
+        ]);
+
+        $category = TicketCategory::query()->create([
+            'name' => 'General Support',
+            'code' => 'general_support',
+            'default_channel_id' => '111000000000000001',
+            'is_active' => true,
+        ]);
+
+        $admin = $this->createUserWithRole(StaffRole::Admin);
+
+        Http::fake([
+            'http://127.0.0.1:3100/actions/sync-now' => Http::response([
+                'guild_id' => '222222222222222222',
+                'guild_name' => '新服务器',
+                'structure' => [
+                    'full_sync' => true,
+                    'guild' => [
+                        'guild_id' => '222222222222222222',
+                        'name' => '新服务器',
+                        'member_count' => 1,
+                    ],
+                    'channels' => [
+                        [
+                            'channel_id' => '222000000000000001',
+                            'name' => 'new-general',
+                            'channel_type' => 'text',
+                            'position' => 1,
+                        ],
+                    ],
+                    'roles' => [
+                        [
+                            'role_id' => '222000000000000002',
+                            'name' => 'New VIP',
+                            'color' => 0,
+                            'position' => 2,
+                            'is_managed' => false,
+                        ],
+                    ],
+                ],
+                'members' => [
+                    [
+                        'discord_user_id' => '222000000000000003',
+                        'username' => 'new_member',
+                        'role_ids' => ['222000000000000002'],
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        $summary = app(DiscordSyncService::class)->switchServer('222222222222222222', $admin);
+
+        Http::assertSentCount(1);
+        Http::assertSent(fn ($request) => $request->url() === 'http://127.0.0.1:3100/actions/sync-now'
+            && $request['guild_id'] === '222222222222222222'
+            && $request['return_snapshot'] === true
+            && $request['include_members'] === true);
+
+        $this->assertSame(1, $summary['removed_servers']);
+        $this->assertSame(1, $summary['channels_synced']);
+        $this->assertSame(1, $summary['roles_synced']);
+        $this->assertSame(1, $summary['members_synced']);
+
+        $this->assertDatabaseMissing('discord_servers', ['guild_id' => '111111111111111111']);
+        $this->assertDatabaseMissing('discord_channels', ['channel_id' => '111000000000000001']);
+        $this->assertDatabaseMissing('discord_roles', ['role_id' => '111000000000000002']);
+        $this->assertDatabaseMissing('partners', ['discord_user_id' => '111000000000000003']);
+
+        $this->assertDatabaseHas('discord_servers', ['guild_id' => '222222222222222222', 'name' => '新服务器']);
+        $this->assertDatabaseHas('discord_channels', ['channel_id' => '222000000000000001', 'name' => 'new-general']);
+        $this->assertDatabaseHas('discord_roles', ['role_id' => '222000000000000002', 'name' => 'New VIP']);
+        $this->assertDatabaseHas('partners', ['discord_user_id' => '222000000000000003', 'username' => 'new_member']);
+
+        $this->assertNull($category->fresh()->default_channel_id);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'discord.server_switched']);
+    }
+
+    public function test_switch_server_keeps_old_data_when_snapshot_fetch_fails(): void
+    {
+        $oldServer = DiscordServer::query()->create([
+            'guild_id' => '111111111111111111',
+            'name' => '旧服务器',
+            'is_active' => true,
+        ]);
+
+        DiscordChannel::query()->create([
+            'server_id' => $oldServer->getKey(),
+            'channel_id' => '111000000000000001',
+            'name' => 'old-general',
+            'channel_type' => 'text',
+            'position' => 1,
+            'is_active' => true,
+        ]);
+
+        Http::fake([
+            'http://127.0.0.1:3100/actions/sync-now' => Http::response(['message' => 'Unknown Guild'], 500),
+        ]);
+
+        try {
+            app(DiscordSyncService::class)->switchServer('999999999999999999');
+            $this->fail('Expected RuntimeException when snapshot fetch fails.');
+        } catch (RuntimeException) {
+            // Expected.
+        }
+
+        $this->assertDatabaseHas('discord_servers', ['guild_id' => '111111111111111111']);
+        $this->assertDatabaseHas('discord_channels', ['channel_id' => '111000000000000001']);
     }
 
     /**

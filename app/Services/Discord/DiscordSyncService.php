@@ -11,6 +11,7 @@ use App\Models\DiscordServer;
 use App\Models\LevelRoleMapping;
 use App\Models\Partner;
 use App\Models\PartnerLevel;
+use App\Models\TicketCategory;
 use App\Models\User;
 use App\Services\Audit\AuditLogger;
 use Illuminate\Support\Carbon;
@@ -106,6 +107,102 @@ class DiscordSyncService
             }
 
             return $server;
+        });
+    }
+
+    /**
+     * Switch the local database to a new Discord server by pulling a read-only snapshot
+     * and deleting old servers and their cascaded records without pushing anything to Discord.
+     *
+     * @return array{guild_id: string, guild_name: string, removed_servers: int, channels_synced: int, roles_synced: int, members_synced: int}
+     */
+    public function switchServer(?string $targetGuildId = null, ?User $actor = null): array
+    {
+        $requestedGuildId = filled($targetGuildId)
+            ? trim((string) $targetGuildId)
+            : (string) config('discord.guild_id');
+
+        if ($requestedGuildId === '') {
+            throw new \RuntimeException('请先填写目标 Discord 服务器 ID (Guild ID)，或在 .env 中配置 DISCORD_GUILD_ID。');
+        }
+
+        // Pull the read-only snapshot first so local data is untouched if Bot/Discord fails.
+        $snapshot = $this->botClient->fetchSnapshot($requestedGuildId, includeMembers: true);
+        if (! is_array($snapshot['structure'] ?? null) || ! is_array($snapshot['structure']['guild'] ?? null)) {
+            throw new \RuntimeException('未能从 Bot 获取目标服务器快照，请检查 Bot 是否已加入该服务器并正常运行。');
+        }
+
+        $resolvedGuildId = (string) ($snapshot['structure']['guild']['guild_id'] ?? $requestedGuildId);
+        $members = is_array($snapshot['members'] ?? null) ? $snapshot['members'] : [];
+
+        return DB::transaction(function () use ($snapshot, $resolvedGuildId, $members, $actor): array {
+            $oldServers = DiscordServer::query()
+                ->where('guild_id', '!=', $resolvedGuildId)
+                ->get(['id', 'guild_id', 'name']);
+
+            $removedGuildIds = $oldServers->pluck('guild_id')->all();
+            $removedCount = $oldServers->count();
+
+            if ($removedCount > 0) {
+                DiscordServer::query()
+                    ->whereIn('id', $oldServers->pluck('id')->all())
+                    ->delete();
+            }
+
+            $server = $this->ingestStructure($snapshot['structure']);
+
+            $membersSynced = 0;
+            if ($members !== []) {
+                foreach (array_chunk($members, 100) as $index => $batch) {
+                    $res = $this->ingestMembers([
+                        'guild_id' => $server->guild_id,
+                        'guild_name' => $server->name,
+                        'event_type' => $index === 0 ? 'full_sync' : 'member_update',
+                        'members' => $batch,
+                    ]);
+                    $membersSynced += (int) ($res['synced'] ?? count($batch));
+                }
+            }
+
+            $newChannelIds = DiscordChannel::query()
+                ->where('server_id', $server->getKey())
+                ->pluck('channel_id')
+                ->all();
+
+            TicketCategory::query()
+                ->whereNotNull('default_channel_id')
+                ->when(
+                    $newChannelIds !== [],
+                    fn ($query) => $query->whereNotIn('default_channel_id', $newChannelIds),
+                )
+                ->update(['default_channel_id' => null]);
+
+            $channelsSynced = count($snapshot['structure']['channels'] ?? []);
+            $rolesSynced = count($snapshot['structure']['roles'] ?? []);
+
+            $this->auditLogger->record(
+                action: 'discord.server_switched',
+                resourceType: DiscordServer::class,
+                resourceId: (string) $server->getKey(),
+                before: ['removed_guild_ids' => $removedGuildIds],
+                after: [
+                    'guild_id' => $server->guild_id,
+                    'guild_name' => $server->name,
+                    'channels_synced' => $channelsSynced,
+                    'roles_synced' => $rolesSynced,
+                    'members_synced' => $membersSynced,
+                ],
+                actor: $actor,
+            );
+
+            return [
+                'guild_id' => $server->guild_id,
+                'guild_name' => $server->name,
+                'removed_servers' => $removedCount,
+                'channels_synced' => $channelsSynced,
+                'roles_synced' => $rolesSynced,
+                'members_synced' => $membersSynced,
+            ];
         });
     }
 

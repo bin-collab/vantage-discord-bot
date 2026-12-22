@@ -9,15 +9,25 @@ use RuntimeException;
 class DiscordBotClient
 {
     /**
+     * Fetch a read-only snapshot of the target guild from the Bot without writing to Discord.
+     *
      * @return array<string, mixed>
      */
-    public function triggerSync(?string $guildId = null, bool $includeMembers = true): array
+    public function fetchSnapshot(?string $guildId = null, bool $includeMembers = true): array
     {
-        $response = $this->post('/actions/sync-now', [
+        return $this->post('/actions/sync-now', [
             'guild_id' => $guildId ?? config('discord.guild_id'),
             'return_snapshot' => true,
             'include_members' => $includeMembers,
         ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function triggerSync(?string $guildId = null, bool $includeMembers = true): array
+    {
+        $response = $this->fetchSnapshot($guildId, $includeMembers);
 
         if (! is_array($response['structure'] ?? null)) {
             return $response;
