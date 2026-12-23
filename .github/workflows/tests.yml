@@ -40,6 +40,9 @@ jobs:
       - name: Create SQLite Database
         run: touch database/database.sqlite
 
+      - name: Copy Environment File
+        run: cp .env.example .env
+
       - name: Install Dependencies
         run: |
           if [ -f composer.lock ] && grep -Eq 'mirrors\.(cloud\.tencent|aliyun)\.com' composer.lock; then
@@ -47,10 +50,9 @@ jobs:
             rm -f composer.lock
           fi
           composer config --global repo.packagist composer https://repo.packagist.org
-          composer install --no-interaction --prefer-dist --optimize-autoloader
-
-      - name: Copy Environment File
-        run: cp .env.example .env
+          composer install --no-interaction --prefer-dist --optimize-autoloader --no-scripts
+          php artisan package:discover --ansi
+          php artisan filament:upgrade
 
       - name: Generate Application Key
         run: php artisan key:generate
