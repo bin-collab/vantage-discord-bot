@@ -16,7 +16,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
@@ -26,7 +26,7 @@ jobs:
           coverage: xdebug
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: '22'
           cache: 'npm'
@@ -41,7 +41,13 @@ jobs:
         run: touch database/database.sqlite
 
       - name: Install Dependencies
-        run: composer install --no-interaction --prefer-dist --optimize-autoloader
+        run: |
+          if [ -f composer.lock ] && grep -Eq 'mirrors\.(cloud\.tencent|aliyun)\.com' composer.lock; then
+            echo "Detected China Composer mirror in composer.lock; resolving from official Packagist for CI."
+            rm -f composer.lock
+          fi
+          composer config --global repo.packagist composer https://repo.packagist.org
+          composer install --no-interaction --prefer-dist --optimize-autoloader
 
       - name: Copy Environment File
         run: cp .env.example .env
